@@ -1,0 +1,498 @@
+from __future__ import annotations
+
+import html
+from datetime import datetime, timezone
+from typing import Any
+
+import plotly.graph_objects as go
+import plotly.io as pio
+
+from genetrader.exporters.readable import expr_to_pseudocode, format_stop_spec
+from genetrader.reporting.charts import (
+    build_edge_and_holding_chart,
+    build_equity_drawdown_chart,
+    build_evolution_chart,
+    build_exit_and_calendar_chart,
+    build_islands_chart,
+    build_long_short_equity_chart,
+    build_monte_carlo_chart,
+    build_monthly_heatmap,
+    build_pareto_chart,
+    build_sensitivity_chart,
+    build_top_strategies_comparison_chart,
+    build_trade_diagnostics_chart,
+)
+from genetrader.reporting.stats import compute_direction_stats, extract_extreme_trades
+
+
+def _metric_cards_html(metrics: dict[str, Any], title: str) -> str:
+    avg_win = float(metrics.get("avg_win", 0.0))
+    avg_loss = float(metrics.get("avg_loss", 0.0))
+    payoff = (avg_win / avg_loss) if avg_loss > 1e-12 else (99.0 if avg_win > 0 else 0.0)
+    items = [
+        ("Net Profit", f"${metrics.get('net_profit', 0):,.2f}"),
+        ("Sharpe", f"{metrics.get('sharpe', 0):.3f}"),
+        ("Sortino", f"{metrics.get('sortino', 0):.3f}"),
+        ("Calmar", f"{metrics.get('calmar', 0):.3f}"),
+        ("Profit Factor", f"{metrics.get('profit_factor', 0):.2f}"),
+        ("Max DD %", f"{metrics.get('max_drawdown_pct', 0):.2f}%"),
+        ("Trades", f"{metrics.get('total_trades', 0)}"),
+        ("Win Rate", f"{metrics.get('win_rate', 0)*100:.1f}%"),
+        ("Expectancy", f"${metrics.get('expectancy', 0):,.2f}"),
+        ("Payoff Ratio", f"{payoff:.2f}"),
+        ("SQN", f"{metrics.get('sqn', 0):.2f}"),
+        ("Equity R²", f"{metrics.get('equity_r2', 0):.3f}"),
+        ("Ulcer Index", f"{metrics.get('ulcer_index', 0):.2f}"),
+        ("Avg Bars", f"{metrics.get('avg_bars_in_trade', 0):.1f}"),
+        ("Longs (N | $)", f"{metrics.get('long_trades', 0)} | ${metrics.get('long_net_profit', 0):,.0f}"),
+        ("Shorts (N | $)", f"{metrics.get('short_trades', 0)} | ${metrics.get('short_net_profit', 0):,.0f}"),
+    ]
+    cards = "".join(
+        f'<div class="card"><div class="label">{k}</div><div class="val">{v}</div></div>'
+        for k, v in items
+    )
+    return f"<h3>{html.escape(title)}</h3><div class='cards'>{cards}</div>"
+
+
+def _direction_table_html(trades: list[dict[str, Any]], initial_capital: float) -> str:
+    if not trades:
+        return ""
+    stats = compute_direction_stats(trades, initial_capital=initial_capital)
+    rows_spec = [
+        ("Operaciones", "total_trades", "int"),
+        ("Ganadoras / Perdedoras", "_wl", "wl"),
+        ("Win Rate (%)", "win_rate", "pct"),
+        ("Net Profit ($)", "net_profit", "usd"),
+        ("Gross Profit ($)", "gross_profit", "usd"),
+        ("Gross Loss ($)", "gross_loss", "usd"),
+        ("Comisiones ($)", "total_commission", "usd"),
+        ("Profit Factor", "profit_factor", "f2"),
+        ("Expectancy ($/trade)", "expectancy", "usd"),
+        ("Media Ganadora ($)", "avg_win", "usd"),
+        ("Media Perdedora ($)", "avg_loss", "usd"),
+        ("Payoff Ratio", "payoff_ratio", "f2"),
+        ("Mayor Ganancia ($)", "largest_win", "usd"),
+        ("Mayor Pérdida ($)", "largest_loss", "usd"),
+        ("Racha Máx. Ganadoras", "max_consec_wins", "int"),
+        ("Racha Máx. Perdedoras", "max_consec_losses", "int"),
+        ("Max Drawdown ($)", "max_dd_usd", "usd"),
+        ("Max Drawdown (%)", "max_dd_pct", "pct"),
+        ("Recovery Factor", "recovery_factor", "f2"),
+        ("Duración Media (barras)", "avg_bars_held", "f1"),
+        ("MAE Medio ($)", "avg_mae_usd", "usd"),
+        ("MFE Medio ($)", "avg_mfe_usd", "usd"),
+        ("Eficiencia MFE (%)", "mfe_efficiency", "pct"),
+    ]
+
+    def _fmt(d: dict[str, Any], key: str, kind: str) -> str:
+        if kind == "wl":
+            return f"{d['winning_trades']} / {d['losing_trades']}"
+        v = d.get(key, 0)
+        if kind == "int":
+            return f"{int(v)}"
+        if kind == "usd":
+            return f"${float(v):,.2f}"
+        if kind == "pct":
+            return f"{float(v):.2f}%"
+        if kind == "f1":
+            return f"{float(v):.1f}"
+        return f"{float(v):.2f}"
+
+    body = []
+    for label, key, kind in rows_spec:
+        body.append(
+            f"<tr><td>{html.escape(label)}</td>"
+            f"<td class='num'>{_fmt(stats['All'], key, kind)}</td>"
+            f"<td class='num long'>{_fmt(stats['Long'], key, kind)}</td>"
+            f"<td class='num short'>{_fmt(stats['Short'], key, kind)}</td></tr>"
+        )
+
+    return f"""
+    <div class="panel">
+      <h2>Estadísticas Comparativas: Total vs. Largos vs. Cortos</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Métrica</th><th class="num">Total (All)</th><th class="num long">Largos (Long)</th><th class="num short">Cortos (Short)</th></tr>
+          </thead>
+          <tbody>{"".join(body)}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+
+
+def _hof_table_html(candidates: list[dict[str, Any]] | None) -> str:
+    if not candidates:
+        return ""
+    rows = []
+    for idx, c in enumerate(candidates[:10], start=1):
+        m = c.get("metrics", {})
+        isl = c.get("island_name") or "-"
+        rows.append(
+            f"<tr>"
+            f"<td>#{idx}</td>"
+            f"<td><code>{html.escape(str(isl))}</code></td>"
+            f"<td class='num'>{c.get('fitness', 0):.3f}</td>"
+            f"<td class='num'>${m.get('net_profit', 0):,.2f}</td>"
+            f"<td class='num'>{m.get('sharpe', 0):.2f}</td>"
+            f"<td class='num'>{m.get('calmar', 0):.2f}</td>"
+            f"<td class='num'>{m.get('profit_factor', 0):.2f}</td>"
+            f"<td class='num'>{m.get('max_drawdown_pct', 0):.2f}%</td>"
+            f"<td class='num'>{m.get('win_rate', 0)*100:.1f}%</td>"
+            f"<td class='num'>{m.get('total_trades', 0)} ({m.get('long_trades', 0)}L/{m.get('short_trades', 0)}S)</td>"
+            f"</tr>"
+        )
+    return f"""
+    <div class="panel">
+      <h2>Top Candidatos (Hall of Fame / Pareto)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>Rank</th><th>Isla</th><th class="num">Fitness</th><th class="num">Net Profit</th><th class="num">Sharpe</th><th class="num">Calmar</th><th class="num">PF</th><th class="num">Max DD%</th><th class="num">Win Rate</th><th class="num">Trades (L/S)</th></tr>
+          </thead>
+          <tbody>{"".join(rows)}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+
+
+def _top_strategies_table_html(top_strategies: list[dict[str, Any]]) -> str:
+    rows = []
+    for s in top_strategies:
+        rank = s["rank"]
+        isl = s.get("island_name") or "-"
+        tr = s.get("train_metrics") or {}
+        va = s.get("val_metrics") or {}
+        te = s.get("test_metrics") or {}
+        val_cell = f"${va.get('net_profit', 0):,.2f}" if va else "-"
+        rows.append(
+            f"<tr>"
+            f"<td><b>#{rank}</b></td>"
+            f"<td><code>{html.escape(str(isl))}</code></td>"
+            f"<td class='num'>{s.get('fitness', 0):.3f}</td>"
+            f"<td class='num'>${tr.get('net_profit', 0):,.2f}</td>"
+            f"<td class='num'>{val_cell}</td>"
+            f"<td class='num'><b>${te.get('net_profit', 0):,.2f}</b></td>"
+            f"<td class='num'>{te.get('sharpe', 0):.2f}</td>"
+            f"<td class='num'>{te.get('calmar', 0):.2f}</td>"
+            f"<td class='num'>{te.get('profit_factor', 0):.2f}</td>"
+            f"<td class='num'>{te.get('max_drawdown_pct', 0):.2f}%</td>"
+            f"<td class='num'>{te.get('win_rate', 0)*100:.1f}%</td>"
+            f"<td class='num'>{te.get('total_trades', 0)} ({te.get('long_trades', 0)}L/{te.get('short_trades', 0)}S)</td>"
+            f"<td><button class='open-btn' onclick=\"openTab('tab-strat-{rank}')\">Abrir #{rank}</button></td>"
+            f"</tr>"
+        )
+    return f"""
+    <div class="panel">
+      <h2>Comparativa de las Top {len(top_strategies)} Estrategias Guardadas</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Rank</th><th>Isla</th><th class="num">Train Fit</th>
+              <th class="num">Train Net</th><th class="num">Val Net</th><th class="num">Test Net (OOS)</th>
+              <th class="num">Test Sharpe</th><th class="num">Test Calmar</th><th class="num">Test PF</th>
+              <th class="num">Test DD%</th><th class="num">Test WR</th><th class="num">Test Trades (L/S)</th><th>Detalle</th>
+            </tr>
+          </thead>
+          <tbody>{"".join(rows)}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+
+
+def _extreme_trades_html(trades: list[dict[str, Any]]) -> str:
+    if not trades:
+        return ""
+    winners, losers = extract_extreme_trades(trades, top_n=8)
+    if not winners and not losers:
+        return ""
+
+    def _rows(subset: list[dict[str, Any]]) -> str:
+        out = []
+        for t in subset:
+            side = str(t.get("side", "Long"))
+            badge = "badge-long" if side == "Long" else "badge-short"
+            exit_ts = int(t.get("exit_time", 0))
+            dt_str = datetime.fromtimestamp(exit_ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M") if exit_ts else "-"
+            out.append(
+                f"<tr>"
+                f"<td>{dt_str}</td>"
+                f"<td><span class='badge {badge}'>{html.escape(side)}</span></td>"
+                f"<td class='num'>{float(t.get('entry_price', 0)):.2f} → {float(t.get('exit_price', 0)):.2f}</td>"
+                f"<td class='num'>{int(t.get('bars_held', 0))}</td>"
+                f"<td>{html.escape(str(t.get('exit_reason', '-')))}</td>"
+                f"<td class='num'>${float(t.get('mae_usd', 0)):,.0f} / ${float(t.get('mfe_usd', 0)):,.0f}</td>"
+                f"<td class='num'><b>${float(t.get('net_pnl', 0)):,.2f}</b></td>"
+                f"</tr>"
+            )
+        return "".join(out)
+
+    return f"""
+    <div class="panel">
+      <h2>Mejores y Peores Operaciones</h2>
+      <div class="two-col">
+        <div>
+          <h3>Top Ganadoras</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Salida (UTC)</th><th>Dir</th><th class="num">Precio</th><th class="num">Barras</th><th>Motivo</th><th class="num">MAE / MFE</th><th class="num">Net PnL</th></tr></thead>
+              <tbody>{_rows(winners) or "<tr><td colspan='7'>Sin operaciones ganadoras</td></tr>"}</tbody>
+            </table>
+          </div>
+        </div>
+        <div>
+          <h3>Top Perdedoras</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Salida (UTC)</th><th>Dir</th><th class="num">Precio</th><th class="num">Barras</th><th>Motivo</th><th class="num">MAE / MFE</th><th class="num">Net PnL</th></tr></thead>
+              <tbody>{_rows(losers) or "<tr><td colspan='7'>Sin operaciones perdedoras</td></tr>"}</tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+    """
+
+
+def _render_figs_html(
+    figs: list[go.Figure],
+    include_plotlyjs: bool | str,
+    plotly_state: dict[str, bool],
+) -> str:
+    divs = []
+    for fig in figs:
+        inc = include_plotlyjs if not plotly_state["emitted"] else False
+        plotly_state["emitted"] = True
+        divs.append(f'<div class="panel">{pio.to_html(fig, full_html=False, include_plotlyjs=inc)}</div>')
+    return "".join(divs)
+
+
+def _render_strategy_section_html(
+    genome: dict[str, Any],
+    splits_metrics: list[tuple[str, dict[str, Any] | None]],
+    initial_capital: float,
+    equity_segments: list[tuple[str, list[dict[str, Any]], str]] | None,
+    trades: list[dict[str, Any]] | None,
+    monte_carlo: dict[str, Any] | None,
+    sensitivity: dict[str, Any] | None,
+    include_plotlyjs: bool | str,
+    plotly_state: dict[str, bool],
+    title_prefix: str = "Estrategia Seleccionada",
+    island_name: str | None = None,
+) -> str:
+    metrics_blocks = [
+        _metric_cards_html(m, label)
+        for label, m in splits_metrics
+        if m
+    ]
+    metrics_panel = f'<div class="panel">{"".join(metrics_blocks)}</div>' if metrics_blocks else ""
+
+    dir_table_html = _direction_table_html(trades or [], initial_capital=initial_capital)
+
+    risk = genome.get("risk", {})
+    sess = genome.get("session", {})
+    island_badge = f" | Isla origen: <code>{html.escape(str(island_name))}</code>" if island_name else ""
+    rules_html = f"""
+    <div class="panel">
+      <h2>{html.escape(title_prefix)} ({html.escape(str(genome.get('direction', '')))}{island_badge})</h2>
+      <p><b>Entry Long:</b></p>
+      <pre>{html.escape(expr_to_pseudocode(genome.get('entry_long')))}</pre>
+      <p><b>Entry Short:</b></p>
+      <pre>{html.escape(expr_to_pseudocode(genome.get('entry_short')))}</pre>
+      <p><b>Stop Loss:</b> {html.escape(format_stop_spec(risk.get('stop_loss')))} |
+         <b>Take Profit:</b> {html.escape(format_stop_spec(risk.get('take_profit')))} |
+         <b>Trailing:</b> {html.escape(format_stop_spec(risk.get('trailing_stop')))} |
+         <b>Breakeven:</b> {html.escape(format_stop_spec(risk.get('breakeven_trigger')))}</p>
+      <p><b>Ventana (min día):</b> {sess.get('entry_start_min', 0)} - {sess.get('entry_end_min', 1439)} |
+         <b>EOD flat:</b> {sess.get('eod_flat_min')}</p>
+    </div>
+    """
+
+    figs: list[go.Figure] = []
+    if equity_segments:
+        figs.append(build_equity_drawdown_chart(equity_segments))
+    if trades:
+        for maybe in (
+            build_long_short_equity_chart(trades),
+            build_monthly_heatmap(trades),
+            build_exit_and_calendar_chart(trades),
+            build_trade_diagnostics_chart(trades),
+            build_edge_and_holding_chart(trades),
+        ):
+            if maybe is not None:
+                figs.append(maybe)
+    if monte_carlo:
+        figs.append(build_monte_carlo_chart(monte_carlo))
+    if sensitivity:
+        sf = build_sensitivity_chart(sensitivity)
+        if sf is not None:
+            figs.append(sf)
+
+    charts_html = _render_figs_html(figs, include_plotlyjs, plotly_state)
+    extreme_html = _extreme_trades_html(trades or [])
+    return metrics_panel + dir_table_html + rules_html + charts_html + extreme_html
+
+
+def build_html_report(
+    summary: dict[str, Any],
+    best_genome: dict[str, Any],
+    history: list[dict[str, Any]] | None = None,
+    pareto: list[dict[str, Any]] | None = None,
+    equity_segments: list[tuple[str, list[dict[str, Any]], str]] | None = None,
+    trades: list[dict[str, Any]] | None = None,
+    monte_carlo: dict[str, Any] | None = None,
+    sensitivity: dict[str, Any] | None = None,
+    include_plotlyjs: bool | str = True,
+    hall_of_fame: list[dict[str, Any]] | None = None,
+    top_strategies: list[dict[str, Any]] | None = None,
+) -> str:
+    plotly_state = {"emitted": False}
+    initial_capital = float(summary.get("initial_capital", 25_000.0))
+
+    global_figs: list[go.Figure] = []
+    if history:
+        global_figs.append(build_evolution_chart(history))
+        isl_fig = build_islands_chart(history)
+        if isl_fig is not None:
+            global_figs.append(isl_fig)
+    if pareto:
+        pf = build_pareto_chart(pareto)
+        if pf is not None:
+            global_figs.append(pf)
+
+    if top_strategies:
+        comp_fig = build_top_strategies_comparison_chart(top_strategies)
+        if comp_fig is not None:
+            global_figs.append(comp_fig)
+
+        overview_html = (
+            _top_strategies_table_html(top_strategies)
+            + _render_figs_html(global_figs, include_plotlyjs, plotly_state)
+            + _hof_table_html(hall_of_fame or pareto)
+        )
+
+        tab_buttons = [
+            '<button class="tab-btn active" data-tab="tab-overview" onclick="openTab(\'tab-overview\')">Resumen Global</button>'
+        ]
+        tab_panels = [f'<div id="tab-overview" class="tab-panel active">{overview_html}</div>']
+
+        for s in top_strategies:
+            rank = s["rank"]
+            isl = s.get("island_name")
+            tab_id = f"tab-strat-{rank}"
+            btn_label = f"#{rank}" + (f" ({html.escape(str(isl))})" if isl else "")
+            tab_buttons.append(
+                f'<button class="tab-btn" data-tab="{tab_id}" onclick="openTab(\'{tab_id}\')">{btn_label}</button>'
+            )
+            strat_body = _render_strategy_section_html(
+                genome=s["genome"],
+                splits_metrics=[
+                    ("In-Sample (Train)", s.get("train_metrics")),
+                    ("Validación (Val)", s.get("val_metrics")),
+                    ("Out-of-Sample (Test)", s.get("test_metrics")),
+                ],
+                initial_capital=initial_capital,
+                equity_segments=s.get("equity_segments"),
+                trades=s.get("trades"),
+                monte_carlo=s.get("monte_carlo"),
+                sensitivity=s.get("sensitivity"),
+                include_plotlyjs=include_plotlyjs,
+                plotly_state=plotly_state,
+                title_prefix=f"Estrategia #{rank}",
+                island_name=isl,
+            )
+            tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
+
+        body_content = f"""
+        <div class="tabs-bar">{"".join(tab_buttons)}</div>
+        {"".join(tab_panels)}
+        """
+        tabs_script = """
+        <script>
+        function openTab(tabId) {
+          document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+          document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+          const panel = document.getElementById(tabId);
+          if (panel) {
+            panel.classList.add('active');
+            if (window.Plotly) {
+              panel.querySelectorAll('.plotly-graph-div').forEach(gd => Plotly.Plots.resize(gd));
+            }
+          }
+          const btn = document.querySelector('.tab-btn[data-tab="' + tabId + '"]');
+          if (btn) btn.classList.add('active');
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        </script>
+        """
+    else:
+        global_html = _render_figs_html(global_figs, include_plotlyjs, plotly_state)
+        strat_html = _render_strategy_section_html(
+            genome=best_genome,
+            splits_metrics=[
+                ("In-Sample (Train)", summary.get("train_metrics")),
+                ("Validación (Val)", summary.get("val_metrics")),
+                ("Out-of-Sample (Test)", summary.get("test_metrics")),
+                ("Walk-Forward OOS Agregado", summary.get("wf_oos_metrics")),
+            ],
+            initial_capital=initial_capital,
+            equity_segments=equity_segments,
+            trades=trades,
+            monte_carlo=monte_carlo,
+            sensitivity=sensitivity,
+            include_plotlyjs=include_plotlyjs,
+            plotly_state=plotly_state,
+            title_prefix="Mejor Estrategia Seleccionada",
+            island_name=summary.get("best_island"),
+        )
+        body_content = strat_html + global_html + _hof_table_html(hall_of_fame or pareto)
+        tabs_script = ""
+
+    title = html.escape(str(summary.get("experiment_name", "GeneTrader Report")))
+    return f"""<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8" />
+<title>{title} - GeneTrader</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 24px; background: #f5f7fa; color: #1f2937; }}
+  h1 {{ margin-top: 0; margin-bottom: 14px; }}
+  h2 {{ margin-top: 0; font-size: 18px; }}
+  .tabs-bar {{ position: sticky; top: 0; z-index: 50; display: flex; flex-wrap: wrap; gap: 8px; background: #f5f7fa; padding: 10px 0 14px 0; border-bottom: 2px solid #e2e8f0; margin-bottom: 18px; }}
+  .tab-btn {{ border: 1px solid #cbd5e1; background: #fff; color: #334155; padding: 8px 14px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s; }}
+  .tab-btn:hover {{ background: #e2e8f0; }}
+  .tab-btn.active {{ background: #1e40af; color: #fff; border-color: #1e40af; }}
+  .tab-panel {{ display: none; }}
+  .tab-panel.active {{ display: block; }}
+  .open-btn {{ border: 1px solid #1e40af; background: #eff6ff; color: #1e40af; padding: 4px 10px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; }}
+  .open-btn:hover {{ background: #1e40af; color: #fff; }}
+  .panel {{ background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }}
+  .cards {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 16px; }}
+  .card {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 12px; }}
+  .card .label {{ font-size: 11px; color: #64748b; text-transform: uppercase; letter-spacing: 0.02em; }}
+  .card .val {{ font-size: 17px; font-weight: 700; margin-top: 4px; }}
+  pre {{ background: #0f172a; color: #e2e8f0; padding: 12px; border-radius: 8px; overflow-x: auto; font-size: 13px; }}
+  .table-wrap {{ overflow-x: auto; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ padding: 7px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }}
+  th {{ background: #f8fafc; color: #475569; font-weight: 600; }}
+  .num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+  .long {{ color: #15803d; }}
+  .short {{ color: #b91c1c; }}
+  .two-col {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; }}
+  .badge {{ display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; }}
+  .badge-long {{ background: #dcfce7; color: #166534; }}
+  .badge-short {{ background: #fee2e2; color: #991b1b; }}
+</style>
+</head>
+<body>
+  <h1>{title}</h1>
+  {body_content}
+  {tabs_script}
+</body>
+</html>
+"""

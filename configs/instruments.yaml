@@ -1,0 +1,27 @@
+MES:
+  symbol: MES
+  tick_size: 0.25
+  point_value: 5.0
+  commission_per_side: 0.62
+  slippage_ticks: 1
+
+MNQ:
+  symbol: MNQ
+  tick_size: 0.25
+  point_value: 2.0
+  commission_per_side: 0.62
+  slippage_ticks: 1
+
+ES:
+  symbol: ES
+  tick_size: 0.25
+  point_value: 50.0
+  commission_per_side: 2.25
+  slippage_ticks: 1
+
+NQ:
+  symbol: NQ
+  tick_size: 0.25
+  point_value: 20.0
+  commission_per_side: 2.25
+  slippage_ticks: 1

@@ -1,0 +1,63 @@
+experiment_name: mnq_60m_quick
+output_dir: runs
+instrument: MNQ
+
+data:
+  csv_path: data/MNQ_PriceData_60min.csv
+  train_pct: 0.60
+  val_pct: 0.20
+
+grammar:
+  max_depth: 4
+  max_nodes: 12
+  max_shift: 2
+  allow_exit_rules: false
+  direction: LongShort
+  entry_start_min: 570   # 09:30
+  entry_end_min: 945     # 15:45
+  eod_flat_min: 960      # 16:00
+  sl_ticks_range: [20, 120]
+  tp_ticks_range: [30, 240]
+  allow_atr_stops: true
+  allow_trailing: true
+  allow_breakeven: true
+
+fitness:
+  mode: scalar
+  min_trades: 25
+  max_drawdown_pct_limit: 35.0
+  parsimony_coeff: 0.005
+
+backtest:
+  initial_capital: 25000.0
+  contracts: 1
+  warmup_bars: 60
+
+evolution:
+  population_size: 100
+  generations: 100
+  crossover_prob: 0.75
+  mutation_prob: 0.30
+  tournament_size: 3
+  elite_count: 4
+  hall_of_fame_size: 8
+  seed: 42
+
+walk_forward:
+  enabled: false
+  n_splits: 4
+  train_ratio: 0.70
+  anchored: false
+
+monte_carlo:
+  enabled: true
+  simulations: 500
+  with_replacement: true
+  extra_slippage_ticks_max: 1
+  trade_skip_prob: 0.02
+  ruin_dd_pct: 30.0
+  seed: 42
+
+sensitivity:
+  enabled: true
+  perturbation_pcts: [-0.2, -0.1, 0.1, 0.2]

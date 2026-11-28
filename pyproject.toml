@@ -1,0 +1,35 @@
+[build-system]
+requires = ["maturin>=1.7,<2.0"]
+build-backend = "maturin"
+
+[project]
+name = "genetrader"
+version = "0.1.0"
+description = "Extensible genetic trading strategy generator with Rust engine and Python management layer"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.7",
+    "typer>=0.12",
+    "rich>=13.7",
+    "plotly>=5.22",
+    "pyyaml>=6.0",
+    "numpy>=1.26",
+    "pandas>=2.1",
+]
+
+[project.optional-dependencies]
+docs = [
+    "mkdocs-material>=9.5",
+]
+dev = [
+    "pytest>=8.0",
+]
+
+[project.scripts]
+genetrader = "genetrader.cli:app"
+
+[tool.maturin]
+python-source = "python"
+module-name = "genetrader._engine"
+manifest-path = "crates/genetic_py/Cargo.toml"
+features = ["pyo3/extension-module"]

@@ -1,0 +1,227 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typer.testing import CliRunner
+
+from genetrader.cli import app
+from genetrader.reporting import build_html_report
+from genetrader.reporting.stats import compute_direction_stats
+
+ROOT = Path(__file__).resolve().parents[2]
+runner = CliRunner()
+
+
+def test_cli_indicators_and_inspect():
+    res1 = runner.invoke(app, ["indicators"])
+    assert res1.exit_code == 0
+    assert "EMA" in res1.stdout
+    assert "VWAP" in res1.stdout
+
+    res2 = runner.invoke(app, ["inspect", str(ROOT / "data" / "MNQ_PriceData_60min.csv")])
+    assert res2.exit_code == 0
+    assert "43231" in res2.stdout
+
+
+def test_html_report_generation(tmp_path: Path):
+    summary = {
+        "experiment_name": "test_rep",
+        "train_metrics": {"net_profit": 1500.0, "sharpe": 1.4, "calmar": 2.1, "profit_factor": 1.6, "max_drawdown_pct": 4.2, "total_trades": 45, "win_rate": 0.55, "sqn": 2.1},
+        "test_metrics": {"net_profit": 600.0, "sharpe": 1.1, "calmar": 1.5, "profit_factor": 1.4, "max_drawdown_pct": 3.5, "total_trades": 20, "win_rate": 0.50, "sqn": 1.5},
+    }
+    genome = {
+        "direction": "LongOnly",
+        "entry_long": {"Cmp": {"left": {"indicator": "RSI", "params": [14.0], "shift": 0}, "op": "Lt", "right": {"Const": 35.0}}},
+        "risk": {"stop_loss": {"Ticks": 16}, "take_profit": {"Ticks": 32}},
+        "session": {"entry_start_min": 570, "entry_end_min": 945, "eod_flat_min": 960},
+    }
+    history = [
+        {
+            "generation": 0,
+            "best_fitness": 0.5,
+            "avg_fitness": 0.1,
+            "median_fitness": 0.05,
+            "avg_nodes": 3.0,
+            "island_stats": [
+                {"name": "trend", "best_fitness": 0.5},
+                {"name": "mean_reversion", "best_fitness": 0.4},
+            ],
+        },
+        {
+            "generation": 1,
+            "best_fitness": 1.1,
+            "avg_fitness": 0.4,
+            "median_fitness": 0.3,
+            "avg_nodes": 3.2,
+            "fresh_blood_injected": 8,
+            "island_stats": [
+                {"name": "trend", "best_fitness": 1.1},
+                {"name": "mean_reversion", "best_fitness": 0.8},
+            ],
+        },
+    ]
+    eq = [
+        {"bar_idx": 0, "timestamp": 1700000000, "day_index": 0, "equity": 25000.0},
+        {"bar_idx": 1, "timestamp": 1700086400, "day_index": 1, "equity": 25400.0},
+    ]
+    trades = [
+        {
+            "side": "Long",
+            "entry_bar": 1,
+            "exit_bar": 3,
+            "entry_time": 1700000000,
+            "exit_time": 1700086400,
+            "entry_price": 4000.0,
+            "exit_price": 4010.0,
+            "net_pnl": 400.0,
+            "commission": 1.24,
+            "bars_held": 2,
+            "exit_reason": "TakeProfit",
+            "mae_usd": 50.0,
+            "mfe_usd": 450.0,
+        },
+        {
+            "side": "Short",
+            "entry_bar": 5,
+            "exit_bar": 8,
+            "entry_time": 1700100000,
+            "exit_time": 1700186400,
+            "entry_price": 4020.0,
+            "exit_price": 4025.0,
+            "net_pnl": -120.0,
+            "commission": 1.24,
+            "bars_held": 3,
+            "exit_reason": "StopLoss",
+            "mae_usd": 140.0,
+            "mfe_usd": 30.0,
+        },
+        {
+            "side": "Long",
+            "entry_bar": 10,
+            "exit_bar": 12,
+            "entry_time": 1700200000,
+            "exit_time": 1700286400,
+            "entry_price": 4015.0,
+            "exit_price": 4022.0,
+            "net_pnl": 200.0,
+            "commission": 1.24,
+            "bars_held": 2,
+            "exit_reason": "TakeProfit",
+            "mae_usd": 40.0,
+            "mfe_usd": 240.0,
+        },
+    ]
+    hof = [
+        {"island_name": "trend", "fitness": 1.25, "metrics": summary["train_metrics"]},
+    ]
+    html = build_html_report(
+        summary={**summary, "best_island": "trend"},
+        best_genome=genome,
+        history=history,
+        equity_segments=[("Train", eq, "#1f77b4")],
+        trades=trades,
+        include_plotlyjs=False,
+        hall_of_fame=hof,
+    )
+    out = tmp_path / "report.html"
+    out.write_text(html, encoding="utf-8")
+    assert out.exists()
+    assert "Convergencia Evolutiva" in html
+    assert "Fresh Blood" in html
+    assert "por Isla" in html
+    assert "Isla: trend" in html
+    assert "Heatmap Mensual" in html
+    assert "Total vs. Largos vs. Cortos" in html
+    assert "Total vs Long vs Short" in html
+    assert "Rolling Expectancy" in html
+    assert "Top Ganadoras" in html
+    assert "Top Perdedoras" in html
+    assert "Top Candidatos" in html
+
+
+def test_direction_stats_calculation():
+    trades = [
+        {"side": "Long", "exit_time": 100, "net_pnl": 300.0, "commission": 1.24, "bars_held": 3, "mae_usd": 50.0, "mfe_usd": 350.0},
+        {"side": "Long", "exit_time": 200, "net_pnl": 100.0, "commission": 1.24, "bars_held": 2, "mae_usd": 20.0, "mfe_usd": 150.0},
+        {"side": "Short", "exit_time": 300, "net_pnl": -150.0, "commission": 1.24, "bars_held": 4, "mae_usd": 160.0, "mfe_usd": 10.0},
+        {"side": "Short", "exit_time": 400, "net_pnl": 250.0, "commission": 1.24, "bars_held": 5, "mae_usd": 40.0, "mfe_usd": 300.0},
+    ]
+    stats = compute_direction_stats(trades, initial_capital=25000.0)
+    assert stats["All"]["total_trades"] == 4
+    assert stats["All"]["net_profit"] == 500.0
+    assert stats["All"]["max_consec_wins"] == 2
+    assert stats["All"]["max_consec_losses"] == 1
+    assert stats["All"]["max_dd_usd"] == 150.0
+    assert abs(stats["All"]["recovery_factor"] - (500.0 / 150.0)) < 1e-6
+    assert stats["Long"]["total_trades"] == 2
+    assert stats["Long"]["win_rate"] == 100.0
+    assert stats["Short"]["total_trades"] == 2
+    assert stats["Short"]["win_rate"] == 50.0
+    assert stats["Short"]["net_profit"] == 100.0
+
+    # Empty direction case should not error
+    long_only = compute_direction_stats([trades[0]], initial_capital=25000.0)
+    assert long_only["Short"]["total_trades"] == 0
+    assert long_only["Short"]["profit_factor"] == 0.0
+
+
+def test_runner_recreates_run_dir_if_deleted_mid_run(tmp_path: Path):
+    import shutil
+    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from genetrader.runner import run_experiment
+
+    cfg = RunConfig(
+        experiment_name="resilient_run",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        export_formats=["json", "readable"],
+        plotly_include_js=False,
+    )
+
+    def _delete_runs_mid_evolution(_stats: dict) -> None:
+        shutil.rmtree(tmp_path / "runs", ignore_errors=True)
+
+    run_dir = run_experiment(cfg, on_generation=_delete_runs_mid_evolution)
+    assert (run_dir / "config.yaml").exists()
+    assert (run_dir / "hall_of_fame.json").exists()
+    assert (run_dir / "history.csv").exists()
+    assert (run_dir / "report.html").exists()
+    assert (run_dir / "exports" / "best_strategy.json").exists()
+
+
+def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
+    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from genetrader.runner import run_experiment
+
+    cfg = RunConfig(
+        experiment_name="top3_tabs",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        evolution=EvolutionModel(population_size=12, generations=2, hall_of_fame_size=6),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        top_n_strategies=3,
+        export_formats=["json", "readable", "ninjascript"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(cfg)
+    assert (run_dir / "strategies_summary.json").exists()
+    for rank in (1, 2, 3):
+        sdir = run_dir / "strategies" / f"rank_{rank:02d}"
+        assert (sdir / "genome.json").exists()
+        assert (sdir / "metrics.json").exists()
+        assert (sdir / "exports" / f"strategy_rank_{rank:02d}.cs").exists()
+        assert (sdir / "exports" / f"strategy_rank_{rank:02d}.md").exists()
+
+    html_text = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Resumen Global" in html_text
+    assert "openTab" in html_text
+    assert "Plotly.Plots.resize" in html_text
+    assert "tab-strat-1" in html_text
+    assert "tab-strat-2" in html_text
+    assert "tab-strat-3" in html_text
