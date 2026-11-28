@@ -1,0 +1,1063 @@
+use crate::data::MarketData;
+use crate::indicators::{IndicatorMetadata, IndicatorPlugin, IndicatorRegistry, ParamSpec, SeriesDomain};
+
+pub fn register_all(registry: &mut IndicatorRegistry) {
+    registry.register(Box::new(OpenInd));
+    registry.register(Box::new(HighInd));
+    registry.register(Box::new(LowInd));
+    registry.register(Box::new(CloseInd));
+    registry.register(Box::new(VolumeInd));
+    registry.register(Box::new(BarRangeInd));
+
+    registry.register(Box::new(SmaInd));
+    registry.register(Box::new(EmaInd));
+    registry.register(Box::new(WmaInd));
+
+    registry.register(Box::new(RsiInd));
+    registry.register(Box::new(AtrInd));
+    registry.register(Box::new(AtrSmaInd));
+    registry.register(Box::new(AdxInd));
+
+    registry.register(Box::new(BbUpperInd));
+    registry.register(Box::new(BbMidInd));
+    registry.register(Box::new(BbLowerInd));
+    registry.register(Box::new(BbWidthInd));
+
+    registry.register(Box::new(KeltnerUpperInd));
+    registry.register(Box::new(KeltnerLowerInd));
+    registry.register(Box::new(DonchianHighInd));
+    registry.register(Box::new(DonchianLowInd));
+
+    registry.register(Box::new(MacdLineInd));
+    registry.register(Box::new(MacdSignalInd));
+    registry.register(Box::new(MacdHistInd));
+
+    registry.register(Box::new(StochKInd));
+    registry.register(Box::new(StochDInd));
+    registry.register(Box::new(RocInd));
+    registry.register(Box::new(CciInd));
+
+    registry.register(Box::new(VwapInd));
+    registry.register(Box::new(PrevSessionHighInd));
+    registry.register(Box::new(PrevSessionLowInd));
+    registry.register(Box::new(VolumeSmaInd));
+}
+
+// --- Math helpers shared across indicators ---
+
+pub fn compute_sma(src: &[f64], period: usize) -> Vec<f64> {
+    let n = src.len();
+    let mut out = vec![f64::NAN; n];
+    if period == 0 || n < period {
+        return out;
+    }
+    let mut sum = 0.0;
+    let mut nan_count = 0usize;
+    for i in 0..period {
+        if src[i].is_nan() {
+            nan_count += 1;
+        } else {
+            sum += src[i];
+        }
+    }
+    if nan_count == 0 {
+        out[period - 1] = sum / period as f64;
+    }
+    for i in period..n {
+        let old = src[i - period];
+        let cur = src[i];
+        if old.is_nan() {
+            nan_count -= 1;
+        } else {
+            sum -= old;
+        }
+        if cur.is_nan() {
+            nan_count += 1;
+        } else {
+            sum += cur;
+        }
+        if nan_count == 0 {
+            out[i] = sum / period as f64;
+        }
+    }
+    out
+}
+
+pub fn compute_ema(src: &[f64], period: usize) -> Vec<f64> {
+    let n = src.len();
+    let mut out = vec![f64::NAN; n];
+    if period == 0 {
+        return out;
+    }
+    // Find first index where `period` consecutive non-NaN values end
+    let mut first_valid = None;
+    let mut run = 0usize;
+    for (i, &v) in src.iter().enumerate() {
+        if v.is_nan() {
+            run = 0;
+        } else {
+            run += 1;
+            if run == period {
+                first_valid = Some(i);
+                break;
+            }
+        }
+    }
+    let Some(start_idx) = first_valid else {
+        return out;
+    };
+    let seed: f64 = src[start_idx + 1 - period..=start_idx].iter().sum::<f64>() / period as f64;
+    out[start_idx] = seed;
+    let alpha = 2.0 / (period as f64 + 1.0);
+    let mut prev = seed;
+    for i in (start_idx + 1)..n {
+        if src[i].is_nan() {
+            out[i] = f64::NAN;
+        } else {
+            prev = src[i] * alpha + prev * (1.0 - alpha);
+            out[i] = prev;
+        }
+    }
+    out
+}
+
+pub fn compute_wma(src: &[f64], period: usize) -> Vec<f64> {
+    let n = src.len();
+    let mut out = vec![f64::NAN; n];
+    if period == 0 || n < period {
+        return out;
+    }
+    let denom = (period * (period + 1) / 2) as f64;
+    for i in (period - 1)..n {
+        let mut num = 0.0;
+        let mut valid = true;
+        for j in 0..period {
+            let v = src[i + 1 - period + j];
+            if v.is_nan() {
+                valid = false;
+                break;
+            }
+            num += v * (j + 1) as f64;
+        }
+        if valid {
+            out[i] = num / denom;
+        }
+    }
+    out
+}
+
+pub fn compute_rsi(close: &[f64], period: usize) -> Vec<f64> {
+    let n = close.len();
+    let mut out = vec![f64::NAN; n];
+    if period == 0 || n <= period {
+        return out;
+    }
+    let p = period as f64;
+    let mut sum_gain = 0.0;
+    let mut sum_loss = 0.0;
+    for i in 1..=period {
+        let d = close[i] - close[i - 1];
+        if d > 0.0 {
+            sum_gain += d;
+        } else {
+            sum_loss -= d;
+        }
+    }
+    let mut avg_gain = sum_gain / p;
+    let mut avg_loss = sum_loss / p;
+    out[period] = if avg_loss == 0.0 {
+        if avg_gain == 0.0 { 50.0 } else { 100.0 }
+    } else {
+        100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+    };
+    for i in (period + 1)..n {
+        let d = close[i] - close[i - 1];
+        let g = if d > 0.0 { d } else { 0.0 };
+        let l = if d < 0.0 { -d } else { 0.0 };
+        avg_gain = (avg_gain * (p - 1.0) + g) / p;
+        avg_loss = (avg_loss * (p - 1.0) + l) / p;
+        out[i] = if avg_loss == 0.0 {
+            if avg_gain == 0.0 { 50.0 } else { 100.0 }
+        } else {
+            100.0 - 100.0 / (1.0 + avg_gain / avg_loss)
+        };
+    }
+    out
+}
+
+pub fn compute_atr(data: &MarketData, period: usize) -> Vec<f64> {
+    let n = data.len();
+    let mut out = vec![f64::NAN; n];
+    if period == 0 || n < period {
+        return out;
+    }
+    let mut tr = Vec::with_capacity(n);
+    tr.push(data.high[0] - data.low[0]);
+    for i in 1..n {
+        let hl = data.high[i] - data.low[i];
+        let hc = (data.high[i] - data.close[i - 1]).abs();
+        let lc = (data.low[i] - data.close[i - 1]).abs();
+        tr.push(hl.max(hc).max(lc));
+    }
+    let p = period as f64;
+    let mut atr = tr[0..period].iter().sum::<f64>() / p;
+    out[period - 1] = atr;
+    for i in period..n {
+        atr = (atr * (p - 1.0) + tr[i]) / p;
+        out[i] = atr;
+    }
+    out
+}
+
+pub fn compute_adx(data: &MarketData, period: usize) -> Vec<f64> {
+    let n = data.len();
+    let mut out = vec![f64::NAN; n];
+    if period == 0 || n < 2 * period {
+        return out;
+    }
+    let p = period as f64;
+    let mut tr_s = 0.0;
+    let mut dm_plus_s = 0.0;
+    let mut dm_minus_s = 0.0;
+    let mut dx_series = vec![f64::NAN; n];
+
+    for i in 1..n {
+        let hl = data.high[i] - data.low[i];
+        let hc = (data.high[i] - data.close[i - 1]).abs();
+        let lc = (data.low[i] - data.close[i - 1]).abs();
+        let tr = hl.max(hc).max(lc);
+
+        let up = data.high[i] - data.high[i - 1];
+        let dn = data.low[i - 1] - data.low[i];
+        let dm_p = if up > dn && up > 0.0 { up } else { 0.0 };
+        let dm_m = if dn > up && dn > 0.0 { dn } else { 0.0 };
+
+        if i <= period {
+            tr_s += tr;
+            dm_plus_s += dm_p;
+            dm_minus_s += dm_m;
+            if i == period && tr_s > 0.0 {
+                let di_p = 100.0 * dm_plus_s / tr_s;
+                let di_m = 100.0 * dm_minus_s / tr_s;
+                let sum_di = di_p + di_m;
+                dx_series[i] = if sum_di > 0.0 { 100.0 * (di_p - di_m).abs() / sum_di } else { 0.0 };
+            } else if i == period {
+                dx_series[i] = 0.0;
+            }
+        } else {
+            tr_s = tr_s - (tr_s / p) + tr;
+            dm_plus_s = dm_plus_s - (dm_plus_s / p) + dm_p;
+            dm_minus_s = dm_minus_s - (dm_minus_s / p) + dm_m;
+            if tr_s > 0.0 {
+                let di_p = 100.0 * dm_plus_s / tr_s;
+                let di_m = 100.0 * dm_minus_s / tr_s;
+                let sum_di = di_p + di_m;
+                dx_series[i] = if sum_di > 0.0 { 100.0 * (di_p - di_m).abs() / sum_di } else { 0.0 };
+            } else {
+                dx_series[i] = 0.0;
+            }
+        }
+    }
+
+    let first_adx = 2 * period - 1;
+    let seed: f64 = dx_series[period..=first_adx].iter().sum::<f64>() / p;
+    let mut adx = seed;
+    out[first_adx] = adx;
+    for i in (first_adx + 1)..n {
+        adx = (adx * (p - 1.0) + dx_series[i]) / p;
+        out[i] = adx;
+    }
+    out
+}
+
+fn compute_bb(close: &[f64], period: usize, mult: f64) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let n = close.len();
+    let mut upper = vec![f64::NAN; n];
+    let mut mid = vec![f64::NAN; n];
+    let mut lower = vec![f64::NAN; n];
+    if period == 0 || n < period {
+        return (upper, mid, lower);
+    }
+    let p = period as f64;
+    let mut sum = 0.0;
+    let mut sum_sq = 0.0;
+    for i in 0..period {
+        sum += close[i];
+        sum_sq += close[i] * close[i];
+    }
+    for i in (period - 1)..n {
+        if i >= period {
+            let old = close[i - period];
+            let cur = close[i];
+            sum += cur - old;
+            sum_sq += cur * cur - old * old;
+        }
+        let m = sum / p;
+        let var = ((sum_sq / p) - m * m).max(0.0);
+        let sd = var.sqrt();
+        mid[i] = m;
+        upper[i] = m + mult * sd;
+        lower[i] = m - mult * sd;
+    }
+    (upper, mid, lower)
+}
+
+fn compute_macd(close: &[f64], fast: usize, slow: usize, signal_p: usize) -> (Vec<f64>, Vec<f64>, Vec<f64>) {
+    let n = close.len();
+    let ema_f = compute_ema(close, fast);
+    let ema_s = compute_ema(close, slow);
+    let mut line = vec![f64::NAN; n];
+    for i in 0..n {
+        if !ema_f[i].is_nan() && !ema_s[i].is_nan() {
+            line[i] = ema_f[i] - ema_s[i];
+        }
+    }
+    let sig = compute_ema(&line, signal_p);
+    let mut hist = vec![f64::NAN; n];
+    for i in 0..n {
+        if !line[i].is_nan() && !sig[i].is_nan() {
+            hist[i] = line[i] - sig[i];
+        }
+    }
+    (line, sig, hist)
+}
+
+fn compute_stoch(data: &MarketData, k_period: usize, d_period: usize) -> (Vec<f64>, Vec<f64>) {
+    let n = data.len();
+    let mut k = vec![f64::NAN; n];
+    if k_period == 0 || n < k_period {
+        return (k.clone(), k);
+    }
+    for i in (k_period - 1)..n {
+        let mut hh = f64::NEG_INFINITY;
+        let mut ll = f64::INFINITY;
+        for j in (i + 1 - k_period)..=i {
+            if data.high[j] > hh { hh = data.high[j]; }
+            if data.low[j] < ll { ll = data.low[j]; }
+        }
+        let rng = hh - ll;
+        k[i] = if rng > 0.0 { 100.0 * (data.close[i] - ll) / rng } else { 50.0 };
+    }
+    let d = compute_sma(&k, d_period);
+    (k, d)
+}
+
+// --- Plugin Implementations ---
+
+macro_rules! simple_price_ind {
+    ($struct_name:ident, $ind_name:expr, $domain:expr, $field:ident) => {
+        pub struct $struct_name;
+        impl IndicatorPlugin for $struct_name {
+            fn metadata(&self) -> IndicatorMetadata {
+                IndicatorMetadata {
+                    name: $ind_name.to_string(),
+                    domain: $domain,
+                    param_names: vec![],
+                    default_param_sets: vec![vec![]],
+                    min_warmup_hint: 1,
+                    param_specs: vec![],
+                }
+            }
+            fn compute(&self, data: &MarketData, _params: &[f64]) -> Vec<f64> {
+                data.$field.clone()
+            }
+        }
+    };
+}
+
+simple_price_ind!(OpenInd, "Open", SeriesDomain::Price, open);
+simple_price_ind!(HighInd, "High", SeriesDomain::Price, high);
+simple_price_ind!(LowInd, "Low", SeriesDomain::Price, low);
+simple_price_ind!(CloseInd, "Close", SeriesDomain::Price, close);
+simple_price_ind!(VolumeInd, "Volume", SeriesDomain::Volume, volume);
+
+pub struct BarRangeInd;
+impl IndicatorPlugin for BarRangeInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "BarRange".to_string(),
+            domain: SeriesDomain::Volatility,
+            param_names: vec![],
+            default_param_sets: vec![vec![]],
+            min_warmup_hint: 1,
+            param_specs: vec![],
+        }
+    }
+    fn compute(&self, data: &MarketData, _params: &[f64]) -> Vec<f64> {
+        (0..data.len()).map(|i| data.high[i] - data.low[i]).collect()
+    }
+}
+
+fn period_spec(min: f64, max: f64) -> ParamSpec {
+    ParamSpec {
+        name: "period".to_string(),
+        min,
+        max,
+        is_int: true,
+    }
+}
+
+pub struct SmaInd;
+impl IndicatorPlugin for SmaInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "SMA".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![10.0], vec![20.0], vec![50.0], vec![100.0], vec![200.0]],
+            min_warmup_hint: 200,
+            param_specs: vec![period_spec(2.0, 300.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_sma(&data.close, params[0].round() as usize)
+    }
+}
+
+pub struct EmaInd;
+impl IndicatorPlugin for EmaInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "EMA".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![9.0], vec![12.0], vec![21.0], vec![50.0], vec![200.0]],
+            min_warmup_hint: 200,
+            param_specs: vec![period_spec(2.0, 300.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_ema(&data.close, params[0].round() as usize)
+    }
+}
+
+pub struct WmaInd;
+impl IndicatorPlugin for WmaInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "WMA".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![10.0], vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(2.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_wma(&data.close, params[0].round() as usize)
+    }
+}
+
+pub struct RsiInd;
+impl IndicatorPlugin for RsiInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "RSI".to_string(),
+            domain: SeriesDomain::Oscillator100,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![7.0], vec![14.0], vec![21.0]],
+            min_warmup_hint: 42,
+            param_specs: vec![period_spec(2.0, 50.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_rsi(&data.close, params[0].round() as usize)
+    }
+}
+
+pub struct AtrInd;
+impl IndicatorPlugin for AtrInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ATR".to_string(),
+            domain: SeriesDomain::Volatility,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![7.0], vec![14.0], vec![21.0]],
+            min_warmup_hint: 42,
+            param_specs: vec![period_spec(2.0, 100.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_atr(data, params[0].round() as usize)
+    }
+}
+
+pub struct AtrSmaInd;
+impl IndicatorPlugin for AtrSmaInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ATRSMA".to_string(),
+            domain: SeriesDomain::Volatility,
+            param_names: vec!["atr_period".to_string(), "sma_period".to_string()],
+            default_param_sets: vec![vec![14.0, 20.0], vec![14.0, 50.0]],
+            min_warmup_hint: 70,
+            param_specs: vec![
+                ParamSpec { name: "atr_period".to_string(), min: 2.0, max: 50.0, is_int: true },
+                ParamSpec { name: "sma_period".to_string(), min: 5.0, max: 200.0, is_int: true },
+            ],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let atr = compute_atr(data, params[0].round() as usize);
+        compute_sma(&atr, params[1].round() as usize)
+    }
+}
+
+pub struct AdxInd;
+impl IndicatorPlugin for AdxInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ADX".to_string(),
+            domain: SeriesDomain::Oscillator100,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![14.0], vec![20.0]],
+            min_warmup_hint: 45,
+            param_specs: vec![period_spec(5.0, 50.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_adx(data, params[0].round() as usize)
+    }
+}
+
+fn bb_specs() -> Vec<ParamSpec> {
+    vec![
+        period_spec(5.0, 100.0),
+        ParamSpec { name: "mult".to_string(), min: 1.0, max: 3.5, is_int: false },
+    ]
+}
+
+pub struct BbUpperInd;
+impl IndicatorPlugin for BbUpperInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "BBUpper".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string(), "mult".to_string()],
+            default_param_sets: vec![vec![20.0, 2.0], vec![20.0, 2.5]],
+            min_warmup_hint: 50,
+            param_specs: bb_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_bb(&data.close, params[0].round() as usize, params[1]).0
+    }
+}
+
+pub struct BbMidInd;
+impl IndicatorPlugin for BbMidInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "BBMid".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string(), "mult".to_string()],
+            default_param_sets: vec![vec![20.0, 2.0]],
+            min_warmup_hint: 50,
+            param_specs: bb_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_bb(&data.close, params[0].round() as usize, params[1]).1
+    }
+}
+
+pub struct BbLowerInd;
+impl IndicatorPlugin for BbLowerInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "BBLower".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string(), "mult".to_string()],
+            default_param_sets: vec![vec![20.0, 2.0], vec![20.0, 2.5]],
+            min_warmup_hint: 50,
+            param_specs: bb_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_bb(&data.close, params[0].round() as usize, params[1]).2
+    }
+}
+
+pub struct BbWidthInd;
+impl IndicatorPlugin for BbWidthInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "BBWidth".to_string(),
+            domain: SeriesDomain::Volatility,
+            param_names: vec!["period".to_string(), "mult".to_string()],
+            default_param_sets: vec![vec![20.0, 2.0]],
+            min_warmup_hint: 50,
+            param_specs: bb_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let (u, m, l) = compute_bb(&data.close, params[0].round() as usize, params[1]);
+        (0..data.len())
+            .map(|i| {
+                if u[i].is_nan() || m[i].is_nan() || l[i].is_nan() || m[i].abs() < 1e-12 {
+                    f64::NAN
+                } else {
+                    (u[i] - l[i]) / m[i]
+                }
+            })
+            .collect()
+    }
+}
+
+pub struct KeltnerUpperInd;
+impl IndicatorPlugin for KeltnerUpperInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "KeltnerUpper".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string(), "mult".to_string()],
+            default_param_sets: vec![vec![20.0, 1.5], vec![20.0, 2.0]],
+            min_warmup_hint: 50,
+            param_specs: bb_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let mult = params[1];
+        let ema = compute_ema(&data.close, p);
+        let atr = compute_atr(data, p);
+        (0..data.len()).map(|i| ema[i] + mult * atr[i]).collect()
+    }
+}
+
+pub struct KeltnerLowerInd;
+impl IndicatorPlugin for KeltnerLowerInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "KeltnerLower".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string(), "mult".to_string()],
+            default_param_sets: vec![vec![20.0, 1.5], vec![20.0, 2.0]],
+            min_warmup_hint: 50,
+            param_specs: bb_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let mult = params[1];
+        let ema = compute_ema(&data.close, p);
+        let atr = compute_atr(data, p);
+        (0..data.len()).map(|i| ema[i] - mult * atr[i]).collect()
+    }
+}
+
+pub struct DonchianHighInd;
+impl IndicatorPlugin for DonchianHighInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "DonchianHigh".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![10.0], vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(2.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n < p { return out; }
+        for i in (p - 1)..n {
+            let mut hh = f64::NEG_INFINITY;
+            for j in (i + 1 - p)..=i {
+                if data.high[j] > hh { hh = data.high[j]; }
+            }
+            out[i] = hh;
+        }
+        out
+    }
+}
+
+pub struct DonchianLowInd;
+impl IndicatorPlugin for DonchianLowInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "DonchianLow".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".to_string()],
+            default_param_sets: vec![vec![10.0], vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(2.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n < p { return out; }
+        for i in (p - 1)..n {
+            let mut ll = f64::INFINITY;
+            for j in (i + 1 - p)..=i {
+                if data.low[j] < ll { ll = data.low[j]; }
+            }
+            out[i] = ll;
+        }
+        out
+    }
+}
+
+fn macd_specs() -> Vec<ParamSpec> {
+    vec![
+        ParamSpec { name: "fast".to_string(), min: 4.0, max: 30.0, is_int: true },
+        ParamSpec { name: "slow".to_string(), min: 15.0, max: 60.0, is_int: true },
+        ParamSpec { name: "signal".to_string(), min: 3.0, max: 20.0, is_int: true },
+    ]
+}
+
+pub struct MacdLineInd;
+impl IndicatorPlugin for MacdLineInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "MACDLine".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["fast".into(), "slow".into(), "signal".into()],
+            default_param_sets: vec![vec![12.0, 26.0, 9.0]],
+            min_warmup_hint: 60,
+            param_specs: macd_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_macd(&data.close, params[0].round() as usize, params[1].round() as usize, params[2].round() as usize).0
+    }
+}
+
+pub struct MacdSignalInd;
+impl IndicatorPlugin for MacdSignalInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "MACDSignal".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["fast".into(), "slow".into(), "signal".into()],
+            default_param_sets: vec![vec![12.0, 26.0, 9.0]],
+            min_warmup_hint: 60,
+            param_specs: macd_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_macd(&data.close, params[0].round() as usize, params[1].round() as usize, params[2].round() as usize).1
+    }
+}
+
+pub struct MacdHistInd;
+impl IndicatorPlugin for MacdHistInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "MACDHist".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["fast".into(), "slow".into(), "signal".into()],
+            default_param_sets: vec![vec![12.0, 26.0, 9.0]],
+            min_warmup_hint: 60,
+            param_specs: macd_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_macd(&data.close, params[0].round() as usize, params[1].round() as usize, params[2].round() as usize).2
+    }
+}
+
+fn stoch_specs() -> Vec<ParamSpec> {
+    vec![
+        ParamSpec { name: "k_period".to_string(), min: 5.0, max: 30.0, is_int: true },
+        ParamSpec { name: "d_period".to_string(), min: 2.0, max: 10.0, is_int: true },
+    ]
+}
+
+pub struct StochKInd;
+impl IndicatorPlugin for StochKInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "StochK".to_string(),
+            domain: SeriesDomain::Oscillator100,
+            param_names: vec!["k_period".into(), "d_period".into()],
+            default_param_sets: vec![vec![14.0, 3.0]],
+            min_warmup_hint: 30,
+            param_specs: stoch_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_stoch(data, params[0].round() as usize, params[1].round() as usize).0
+    }
+}
+
+pub struct StochDInd;
+impl IndicatorPlugin for StochDInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "StochD".to_string(),
+            domain: SeriesDomain::Oscillator100,
+            param_names: vec!["k_period".into(), "d_period".into()],
+            default_param_sets: vec![vec![14.0, 3.0]],
+            min_warmup_hint: 30,
+            param_specs: stoch_specs(),
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_stoch(data, params[0].round() as usize, params[1].round() as usize).1
+    }
+}
+
+pub struct RocInd;
+impl IndicatorPlugin for RocInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ROC".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![10.0], vec![20.0]],
+            min_warmup_hint: 25,
+            param_specs: vec![period_spec(2.0, 100.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n <= p { return out; }
+        for i in p..n {
+            let prev = data.close[i - p];
+            if prev.abs() > 1e-12 {
+                out[i] = 100.0 * (data.close[i] - prev) / prev;
+            }
+        }
+        out
+    }
+}
+
+pub struct CciInd;
+impl IndicatorPlugin for CciInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "CCI".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![14.0], vec![20.0]],
+            min_warmup_hint: 30,
+            param_specs: vec![period_spec(5.0, 60.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n < p { return out; }
+        let tp: Vec<f64> = (0..n)
+            .map(|i| (data.high[i] + data.low[i] + data.close[i]) / 3.0)
+            .collect();
+        let sma = compute_sma(&tp, p);
+        for i in (p - 1)..n {
+            let m = sma[i];
+            let mut dev = 0.0;
+            for j in (i + 1 - p)..=i {
+                dev += (tp[j] - m).abs();
+            }
+            dev /= p as f64;
+            out[i] = if dev > 1e-12 {
+                (tp[i] - m) / (0.015 * dev)
+            } else {
+                0.0
+            };
+        }
+        out
+    }
+}
+
+pub struct VwapInd;
+impl IndicatorPlugin for VwapInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "VWAP".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec![],
+            default_param_sets: vec![vec![]],
+            min_warmup_hint: 1,
+            param_specs: vec![],
+        }
+    }
+    fn compute(&self, data: &MarketData, _params: &[f64]) -> Vec<f64> {
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        let mut cum_pv = 0.0;
+        let mut cum_vol = 0.0;
+        let mut prev_day = u32::MAX;
+        for i in 0..n {
+            if data.day_index[i] != prev_day {
+                cum_pv = 0.0;
+                cum_vol = 0.0;
+                prev_day = data.day_index[i];
+            }
+            let tp = (data.high[i] + data.low[i] + data.close[i]) / 3.0;
+            let v = data.volume[i];
+            cum_pv += tp * v;
+            cum_vol += v;
+            out[i] = if cum_vol > 0.0 { cum_pv / cum_vol } else { tp };
+        }
+        out
+    }
+}
+
+pub struct PrevSessionHighInd;
+impl IndicatorPlugin for PrevSessionHighInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "PrevSessionHigh".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec![],
+            default_param_sets: vec![vec![]],
+            min_warmup_hint: 30,
+            param_specs: vec![],
+        }
+    }
+    fn compute(&self, data: &MarketData, _params: &[f64]) -> Vec<f64> {
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if n == 0 { return out; }
+        let mut prev_day = data.day_index[0];
+        let mut cur_hi = data.high[0];
+        let mut prev_hi = f64::NAN;
+        for i in 0..n {
+            if data.day_index[i] != prev_day {
+                prev_hi = cur_hi;
+                cur_hi = data.high[i];
+                prev_day = data.day_index[i];
+            } else if data.high[i] > cur_hi {
+                cur_hi = data.high[i];
+            }
+            out[i] = prev_hi;
+        }
+        out
+    }
+}
+
+pub struct PrevSessionLowInd;
+impl IndicatorPlugin for PrevSessionLowInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "PrevSessionLow".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec![],
+            default_param_sets: vec![vec![]],
+            min_warmup_hint: 30,
+            param_specs: vec![],
+        }
+    }
+    fn compute(&self, data: &MarketData, _params: &[f64]) -> Vec<f64> {
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if n == 0 { return out; }
+        let mut prev_day = data.day_index[0];
+        let mut cur_lo = data.low[0];
+        let mut prev_lo = f64::NAN;
+        for i in 0..n {
+            if data.day_index[i] != prev_day {
+                prev_lo = cur_lo;
+                cur_lo = data.low[i];
+                prev_day = data.day_index[i];
+            } else if data.low[i] < cur_lo {
+                cur_lo = data.low[i];
+            }
+            out[i] = prev_lo;
+        }
+        out
+    }
+}
+
+pub struct VolumeSmaInd;
+impl IndicatorPlugin for VolumeSmaInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "VolumeSMA".to_string(),
+            domain: SeriesDomain::Volume,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![10.0], vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(2.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_sma(&data.volume, params[0].round() as usize)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_data() -> MarketData {
+        let closes = [
+            44.34, 44.09, 44.15, 43.61, 44.33, 44.83, 45.10, 45.42, 45.84, 46.08,
+            45.89, 46.03, 45.61, 46.28, 46.28, 46.00, 46.03, 46.41, 46.22, 45.64,
+        ];
+        let bars = closes
+            .iter()
+            .enumerate()
+            .map(|(i, &c)| {
+                let di = (i / 10) as u32;
+                (i as i64 * 3600, di, (i * 60) as u16, 1, c - 0.1, c + 0.5, c - 0.5, c, 100.0 + i as f64 * 10.0)
+            })
+            .collect();
+        MarketData::from_bars("TEST", 60, bars).unwrap()
+    }
+
+    #[test]
+    fn test_sma_ema_wma() {
+        let md = sample_data();
+        let sma = compute_sma(&md.close, 5);
+        assert!(sma[3].is_nan());
+        let expected_sma4 = (44.34 + 44.09 + 44.15 + 43.61 + 44.33) / 5.0;
+        assert!((sma[4] - expected_sma4).abs() < 1e-9);
+
+        let ema = compute_ema(&md.close, 5);
+        assert!(ema[3].is_nan());
+        assert!((ema[4] - expected_sma4).abs() < 1e-9);
+        let alpha = 2.0 / 6.0;
+        let expected_ema5 = 44.83 * alpha + expected_sma4 * (1.0 - alpha);
+        assert!((ema[5] - expected_ema5).abs() < 1e-9);
+
+        let wma = compute_wma(&md.close, 3);
+        assert!(wma[1].is_nan());
+        let expected_wma2 = (44.34 * 1.0 + 44.09 * 2.0 + 44.15 * 3.0) / 6.0;
+        assert!((wma[2] - expected_wma2).abs() < 1e-9);
+    }
+
+    #[test]
+    fn test_rsi_wilder_reference() {
+        let md = sample_data();
+        let rsi = compute_rsi(&md.close, 14);
+        assert!(rsi[13].is_nan());
+        // Wilder textbook sequence: RSI(14) at index 14 ~ 70.464
+        assert!((rsi[14] - 70.4641).abs() < 0.05, "got {}", rsi[14]);
+        assert!(rsi[19] > 40.0 && rsi[19] < 80.0);
+    }
+
+    #[test]
+    fn test_atr_bb_macd_adx_vwap_prev_session() {
+        let md = sample_data();
+        let atr = compute_atr(&md, 5);
+        assert!(atr[3].is_nan());
+        assert!(atr[4].is_finite() && atr[4] > 0.0);
+
+        let (bbu, bbm, bbl) = compute_bb(&md.close, 5, 2.0);
+        assert!(bbu[4] > bbm[4] && bbm[4] > bbl[4]);
+
+        let (ml, ms, mh) = compute_macd(&md.close, 3, 6, 3);
+        assert!((mh[19] - (ml[19] - ms[19])).abs() < 1e-9);
+
+        let adx = compute_adx(&md, 5);
+        assert!(adx[8].is_nan());
+        assert!(adx[9].is_finite() && adx[9] >= 0.0 && adx[9] <= 100.0);
+
+        let reg = IndicatorRegistry::with_builtins();
+        let vwap = reg.get("VWAP").unwrap().compute(&md, &[]);
+        assert!(vwap.iter().all(|v| v.is_finite()));
+
+        let psh = reg.get("PrevSessionHigh").unwrap().compute(&md, &[]);
+        assert!(psh[9].is_nan());
+        assert!(psh[10].is_finite());
+    }
+}

@@ -1,0 +1,13 @@
+[package]
+name = "genetic_core"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+rayon = "1.10"
+rand = "0.8"
+rand_chacha = "0.3"
+thiserror = "2.0"
+rustc-hash = "2.1"

@@ -1,0 +1,11 @@
+/target
+/.venv
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+/runs
+/site
+/data/*.csv
+*.so
+*.pyd
+.pytest_cache/

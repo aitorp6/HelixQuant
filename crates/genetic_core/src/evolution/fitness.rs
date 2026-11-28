@@ -1,0 +1,158 @@
+use crate::backtest::metrics::BacktestMetrics;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricName {
+    Sharpe,
+    Sortino,
+    Calmar,
+    ProfitFactor,
+    Sqn,
+    NetProfit,
+    EquityR2,
+    MaxDrawdownPct,
+    MaxDrawdownUsd,
+    WinRate,
+    Expectancy,
+    NodeCount,
+    TradeCount,
+    UlcerIndex,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OptDirection {
+    Maximize,
+    Minimize,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum EvolutionMode {
+    #[default]
+    Scalar,
+    Nsga2,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ScalarWeight {
+    pub metric: MetricName,
+    pub weight: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NsgaObjective {
+    pub metric: MetricName,
+    pub direction: OptDirection,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FitnessConfig {
+    #[serde(default)]
+    pub mode: EvolutionMode,
+    #[serde(default = "default_scalar_weights")]
+    pub scalar_weights: Vec<ScalarWeight>,
+    #[serde(default = "default_nsga2_objectives")]
+    pub nsga2_objectives: Vec<NsgaObjective>,
+    #[serde(default = "default_min_trades")]
+    pub min_trades: usize,
+    #[serde(default = "default_max_dd_pct")]
+    pub max_drawdown_pct_limit: f64,
+    #[serde(default = "default_parsimony")]
+    pub parsimony_coeff: f64,
+}
+
+fn default_min_trades() -> usize { 20 }
+fn default_max_dd_pct() -> f64 { 35.0 }
+fn default_parsimony() -> f64 { 0.005 }
+
+fn default_scalar_weights() -> Vec<ScalarWeight> {
+    vec![
+        ScalarWeight { metric: MetricName::Sharpe, weight: 0.40 },
+        ScalarWeight { metric: MetricName::Calmar, weight: 0.30 },
+        ScalarWeight { metric: MetricName::ProfitFactor, weight: 0.20 },
+        ScalarWeight { metric: MetricName::EquityR2, weight: 0.10 },
+    ]
+}
+
+fn default_nsga2_objectives() -> Vec<NsgaObjective> {
+    vec![
+        NsgaObjective { metric: MetricName::Calmar, direction: OptDirection::Maximize },
+        NsgaObjective { metric: MetricName::MaxDrawdownPct, direction: OptDirection::Minimize },
+        NsgaObjective { metric: MetricName::NodeCount, direction: OptDirection::Minimize },
+    ]
+}
+
+impl Default for FitnessConfig {
+    fn default() -> Self {
+        Self {
+            mode: EvolutionMode::Scalar,
+            scalar_weights: default_scalar_weights(),
+            nsga2_objectives: default_nsga2_objectives(),
+            min_trades: default_min_trades(),
+            max_drawdown_pct_limit: default_max_dd_pct(),
+            parsimony_coeff: default_parsimony(),
+        }
+    }
+}
+
+pub fn extract_metric(metrics: &BacktestMetrics, node_count: usize, name: MetricName) -> f64 {
+    match name {
+        MetricName::Sharpe => metrics.sharpe.clamp(-5.0, 10.0),
+        MetricName::Sortino => metrics.sortino.clamp(-5.0, 12.0),
+        MetricName::Calmar => metrics.calmar.clamp(-5.0, 10.0),
+        MetricName::ProfitFactor => metrics.profit_factor.clamp(0.0, 5.0),
+        MetricName::Sqn => metrics.sqn.clamp(-5.0, 10.0),
+        MetricName::NetProfit => metrics.net_profit,
+        MetricName::EquityR2 => metrics.equity_r2,
+        MetricName::MaxDrawdownPct => metrics.max_drawdown_pct,
+        MetricName::MaxDrawdownUsd => metrics.max_drawdown_usd,
+        MetricName::WinRate => metrics.win_rate,
+        MetricName::Expectancy => metrics.expectancy,
+        MetricName::NodeCount => node_count as f64,
+        MetricName::TradeCount => metrics.total_trades as f64,
+        MetricName::UlcerIndex => metrics.ulcer_index,
+    }
+}
+
+pub fn score_scalar(metrics: &BacktestMetrics, node_count: usize, cfg: &FitnessConfig) -> f64 {
+    if metrics.total_trades < cfg.min_trades {
+        let ratio = metrics.total_trades as f64 / (cfg.min_trades.max(1) as f64);
+        return -1000.0 + ratio * 500.0;
+    }
+    if metrics.max_drawdown_pct > cfg.max_drawdown_pct_limit {
+        return -500.0 - (metrics.max_drawdown_pct - cfg.max_drawdown_pct_limit) * 10.0;
+    }
+    let mut sum = 0.0;
+    for sw in &cfg.scalar_weights {
+        let val = extract_metric(metrics, node_count, sw.metric);
+        sum += sw.weight * val;
+    }
+    sum - cfg.parsimony_coeff * (node_count as f64)
+}
+
+pub fn objective_vector(
+    metrics: &BacktestMetrics,
+    node_count: usize,
+    cfg: &FitnessConfig,
+) -> Vec<f64> {
+    let infeasible = metrics.total_trades < cfg.min_trades
+        || metrics.max_drawdown_pct > cfg.max_drawdown_pct_limit;
+    if infeasible {
+        let penalty = 1e6
+            + (cfg.min_trades.saturating_sub(metrics.total_trades) as f64) * 100.0
+            + (metrics.max_drawdown_pct - cfg.max_drawdown_pct_limit).max(0.0) * 100.0;
+        return vec![penalty; cfg.nsga2_objectives.len().max(1)];
+    }
+    cfg.nsga2_objectives
+        .iter()
+        .map(|obj| {
+            let v = extract_metric(metrics, node_count, obj.metric);
+            match obj.direction {
+                OptDirection::Maximize => -v,
+                OptDirection::Minimize => v,
+            }
+        })
+        .collect()
+}
