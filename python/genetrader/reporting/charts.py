@@ -398,11 +398,18 @@ def build_exit_and_calendar_chart(trades: list[dict[str, Any]]) -> go.Figure | N
         )
 
     fig.update_layout(
-        title="Desglose por Motivo de Salida, Día de la Semana y Año",
+        title=dict(
+            text="Desglose por Motivo de Salida, Día de la Semana y Año",
+            x=0.01,
+            xanchor="left",
+            y=0.96,
+            yanchor="top",
+        ),
         template="plotly_white",
-        height=390,
+        height=430,
+        margin=dict(t=120, b=65),
         barmode="group",
-        legend=dict(orientation="h", y=1.12),
+        legend=dict(orientation="h", x=1.0, xanchor="right", y=1.15, yanchor="bottom"),
     )
     return fig
 
@@ -475,11 +482,18 @@ def build_edge_and_holding_chart(trades: list[dict[str, Any]]) -> go.Figure | No
         )
 
     fig.update_layout(
-        title="Estabilidad del Edge, Duración de Trades y Distribución Direccional",
+        title=dict(
+            text="Estabilidad del Edge, Duración de Trades y Distribución Direccional",
+            x=0.01,
+            xanchor="left",
+            y=0.96,
+            yanchor="top",
+        ),
         template="plotly_white",
-        height=380,
+        height=430,
+        margin=dict(t=120, b=65),
         barmode="overlay",
-        legend=dict(orientation="h", y=1.12),
+        legend=dict(orientation="h", x=1.0, xanchor="right", y=1.15, yanchor="bottom"),
     )
     fig.update_xaxes(title_text="Nº Trade", row=1, col=1)
     fig.update_yaxes(title_text="Expectancy ($)", row=1, col=1)

@@ -269,3 +269,19 @@ def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
     cli_runner = CliRunner()
     res = cli_runner.invoke(app, ["run", str(ROOT / "configs" / "mnq_60m_quick.yaml"), "--seed", "bogus"])
     assert res.exit_code != 0
+
+
+def test_subplot_legends_do_not_overlap_titles():
+    from genetrader.reporting.charts import build_edge_and_holding_chart, build_exit_and_calendar_chart
+
+    trades = [
+        {"side": "Long", "exit_time": 1700000000, "exit_bar": 5, "exit_reason": "TakeProfit", "net_pnl": 120.0, "bars_held": 4},
+        {"side": "Short", "exit_time": 1700086400, "exit_bar": 12, "exit_reason": "StopLoss", "net_pnl": -60.0, "bars_held": 3},
+        {"side": "Long", "exit_time": 1700172800, "exit_bar": 20, "exit_reason": "EndOfDay", "net_pnl": 40.0, "bars_held": 6},
+    ]
+    for fig in (build_exit_and_calendar_chart(trades), build_edge_and_holding_chart(trades)):
+        assert fig is not None
+        assert fig.layout.margin.t >= 115
+        assert fig.layout.legend.xanchor == "right"
+        assert fig.layout.legend.yanchor == "bottom"
+        assert fig.layout.legend.y >= 1.14
