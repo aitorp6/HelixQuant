@@ -141,10 +141,14 @@ genetrader inspect data/MNQ_PriceData_60min.csv
 
 ```bash
 genetrader run configs/mnq_60m_quick.yaml
+
+# Override evolution seed from CLI with a fresh random seed or fixed integer
+genetrader run configs/mnq_60m_quick.yaml --seed random
+genetrader run configs/mnq_60m_quick.yaml --seed 12345
 ```
 
 This runs:
-1. Evolution on the chronological **Train (In-Sample)** split.
+1. Evolution on the chronological **Train (In-Sample)** split (resolved random seeds are saved to `config.yaml` and `summary.json` so every run remains reproducible).
 2. Candidate selection on **Validation** (if `val_pct > 0`).
 3. Out-of-sample evaluation on **Test (Holdout)**.
 4. **Monte Carlo** simulation and **Parameter Sensitivity** analysis.
@@ -162,6 +166,7 @@ This runs:
 
 ```bash
 genetrader walk-forward configs/mnq_60m_quick.yaml
+genetrader walk-forward configs/mnq_60m_quick.yaml --seed random
 ```
 
 Evolves across rolling or anchored folds, computes Walk-Forward Efficiency (`WFE`), stitches the out-of-sample equity curve, runs Monte Carlo on combined OOS trades, and builds `report.html`.
@@ -261,7 +266,7 @@ evolution:
   tournament_size: 3
   elite_count: 4         # Deduplicated elites kept per generation (scalar mode)
   hall_of_fame_size: 10
-  seed: 42               # Guarantees reproducible parallel runs
+  seed: 42               # Fixed int for reproducible runs, or null / "random" for a fresh random seed per run
   fresh_blood_interval: 0      # Inject random immigrants every K gens (0 = disabled)
   fresh_blood_ratio: 0.15      # Fraction of worst individuals replaced periodically
   stagnation_generations: 0    # Trigger larger fresh-blood wave after N flat gens (0 = disabled)
@@ -304,7 +309,7 @@ monte_carlo:
   extra_slippage_ticks_max: 1
   trade_skip_prob: 0.02  # Probability of randomly dropping fills (0.0..0.99)
   ruin_dd_pct: 30.0
-  seed: 42
+  seed: 42               # Fixed int, or null / "random" for a fresh random seed per run
 
 sensitivity:
   enabled: true

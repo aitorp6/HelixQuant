@@ -73,7 +73,7 @@ evolution:
   tournament_size: 3
   elite_count: 4
   hall_of_fame_size: 10
-  seed: 42
+  seed: 42               # Fixed int, or null / "random" for a fresh random seed per run
   fresh_blood_interval: 0
   fresh_blood_ratio: 0.15
   stagnation_generations: 0
@@ -102,7 +102,7 @@ monte_carlo:
   extra_slippage_ticks_max: 1
   trade_skip_prob: 0.0
   ruin_dd_pct: 30.0
-  seed: 42
+  seed: 42               # Fixed int, or null / "random" for a fresh random seed per run
 
 sensitivity:
   enabled: true
@@ -194,7 +194,7 @@ See [Metrics Reference](../reference/metrics.md) for the full list of 14 availab
 | `evolution.tournament_size` | `3` | Tournament selection size |
 | `evolution.elite_count` | `4` | Deduplicated elites preserved per generation (scalar mode) |
 | `evolution.hall_of_fame_size` | `10` | Number of unique top strategies retained |
-| `evolution.seed` | `42` | Global RNG seed for deterministic parallel runs |
+| `evolution.seed` | `42` | Global RNG seed (`int`, `null`, or `"random"`). When `null`/`"random"`, a fresh random seed is generated at runtime and persisted to `runs/<run>/config.yaml` and `summary.json` for reproducibility. |
 | `evolution.fresh_blood_interval` | `0` | Inject new random individuals every `K` generations (`0` = disabled; e.g., `5`–`10` for long runs) |
 | `evolution.fresh_blood_ratio` | `0.15` | Fraction of worst individuals replaced during periodic Fresh Blood (`0.0..0.9`; elites always protected) |
 | `evolution.stagnation_generations` | `0` | Trigger a fresh-blood restart wave if best fitness fails to improve for `N` consecutive generations (`0` = disabled) |
@@ -206,5 +206,5 @@ See [Metrics Reference](../reference/metrics.md) for the full list of 14 availab
 
 - **`islands`:** Detailed in [Heterogeneous Island Model](islands.md).
 - **`walk_forward`:** `n_splits` (`5`), `train_ratio` (`0.70`), optional fixed `in_sample_bars` / `out_of_sample_bars`, and `anchored` (`false` = rolling, `true` = expanding).
-- **`monte_carlo`:** `simulations` (`1000`), `with_replacement` (`true`), `extra_slippage_ticks_max` (`1`), `trade_skip_prob` (`0.0`), `ruin_dd_pct` (`30.0`), `seed` (`42`).
+- **`monte_carlo`:** `simulations` (`1000`), `with_replacement` (`true`), `extra_slippage_ticks_max` (`1`), `trade_skip_prob` (`0.0`), `ruin_dd_pct` (`30.0`), `seed` (`42`; also supports `null` or `"random"` and saves the resolved seed to `config.yaml` and `summary.json`).
 - **`sensitivity`:** `perturbation_pcts` (`[-0.2, -0.1, 0.1, 0.2]`).

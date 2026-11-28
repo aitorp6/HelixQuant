@@ -43,6 +43,7 @@ def run_experiment(
     cfg: RunConfig,
     on_generation: Callable[[dict[str, Any]], None] | None = None,
 ) -> Path:
+    cfg = cfg.resolve_seeds()
     run_dir = _make_run_dir(cfg)
 
     inst = cfg.resolve_instrument()
@@ -247,6 +248,8 @@ def run_experiment(
     summary = {
         "experiment_name": cfg.experiment_name,
         "initial_capital": cfg.backtest.initial_capital,
+        "evolution_seed": cfg.evolution.seed,
+        "monte_carlo_seed": cfg.monte_carlo.seed,
         "instrument": inst.model_dump(),
         "splits": splits,
         "total_evaluations": evo_res["total_evaluations"],
@@ -311,6 +314,7 @@ def run_walk_forward_experiment(
     cfg: RunConfig,
     on_fold: Callable[[dict[str, Any]], None] | None = None,
 ) -> Path:
+    cfg = cfg.resolve_seeds()
     run_dir = _make_run_dir(cfg)
     inst = cfg.resolve_instrument()
     wf_dict = {
@@ -342,6 +346,8 @@ def run_walk_forward_experiment(
 
     summary = {
         "experiment_name": f"{cfg.experiment_name}_walk_forward",
+        "evolution_seed": cfg.evolution.seed,
+        "monte_carlo_seed": cfg.monte_carlo.seed,
         "instrument": inst.model_dump(),
         "wfe": wf_res["wfe"],
         "wf_oos_metrics": wf_res["combined_oos_metrics"],

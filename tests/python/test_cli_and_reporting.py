@@ -225,3 +225,47 @@ def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
     assert "tab-strat-1" in html_text
     assert "tab-strat-2" in html_text
     assert "tab-strat-3" in html_text
+
+
+def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
+    import json
+    import yaml
+    from typer.testing import CliRunner
+    from genetrader.cli import _apply_seed_override, app
+    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from genetrader.runner import run_experiment
+
+    cfg = RunConfig(
+        experiment_name="random_seed_run",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2, seed="random"),
+        monte_carlo=MonteCarloModel(enabled=True, simulations=20, seed=None),
+        sensitivity=SensitivityModel(enabled=False),
+        top_n_strategies=1,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    assert cfg.evolution.seed is None
+    assert cfg.monte_carlo.seed is None
+
+    run_dir = run_experiment(cfg)
+    saved_cfg = yaml.safe_load((run_dir / "config.yaml").read_text(encoding="utf-8"))
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+
+    evo_seed = saved_cfg["evolution"]["seed"]
+    mc_seed = saved_cfg["monte_carlo"]["seed"]
+    assert isinstance(evo_seed, int) and evo_seed >= 1
+    assert isinstance(mc_seed, int) and mc_seed >= 1
+    assert summary["evolution_seed"] == evo_seed
+    assert summary["monte_carlo_seed"] == mc_seed
+
+    over_random = _apply_seed_override(cfg, "random")
+    assert isinstance(over_random.evolution.seed, int) and over_random.evolution.seed >= 1
+    over_fixed = _apply_seed_override(cfg, "777")
+    assert over_fixed.evolution.seed == 777
+
+    cli_runner = CliRunner()
+    res = cli_runner.invoke(app, ["run", str(ROOT / "configs" / "mnq_60m_quick.yaml"), "--seed", "bogus"])
+    assert res.exit_code != 0

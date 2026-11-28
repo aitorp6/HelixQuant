@@ -9,13 +9,25 @@ from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
 from rich.table import Table
 
 from genetrader import engine
-from genetrader.config import load_instrument_presets, load_run_config
+from genetrader.config import RunConfig, load_instrument_presets, load_run_config, parse_seed_value
 from genetrader.exporters import export_strategy, list_exporters
 from genetrader.reporting import build_html_report
 from genetrader.runner import run_experiment, run_walk_forward_experiment
 
 app = typer.Typer(help="GeneTrader: Generador Genético de Estrategias (Rust + Python)")
 console = Console()
+
+
+def _apply_seed_override(cfg: RunConfig, seed: str | None) -> RunConfig:
+    if seed is not None:
+        try:
+            parsed = parse_seed_value(seed)
+        except ValueError as exc:
+            raise typer.BadParameter(str(exc), param_hint="--seed") from exc
+        cfg = cfg.model_copy(
+            update={"evolution": cfg.evolution.model_copy(update={"seed": parsed})}
+        )
+    return cfg.resolve_seeds()
 
 
 @app.command()
@@ -48,9 +60,19 @@ def inspect(
 
 
 @app.command()
-def run(config: Path = typer.Argument(..., help="Ruta al YAML de configuración")) -> None:
+def run(
+    config: Path = typer.Argument(..., help="Ruta al YAML de configuración"),
+    seed: str | None = typer.Option(
+        None,
+        "--seed",
+        help="Sobreescribe evolution.seed (entero o 'random').",
+    ),
+) -> None:
     """Ejecuta evolución genética + validación OOS/MonteCarlo/Sensibilidad + reporte HTML."""
-    cfg = load_run_config(config)
+    cfg = _apply_seed_override(load_run_config(config), seed)
+    console.print(
+        f"[cyan]Semillas:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
+    )
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -76,9 +98,19 @@ def run(config: Path = typer.Argument(..., help="Ruta al YAML de configuración"
 
 
 @app.command("walk-forward")
-def walk_forward(config: Path = typer.Argument(..., help="Ruta al YAML de configuración")) -> None:
+def walk_forward(
+    config: Path = typer.Argument(..., help="Ruta al YAML de configuración"),
+    seed: str | None = typer.Option(
+        None,
+        "--seed",
+        help="Sobreescribe evolution.seed (entero o 'random').",
+    ),
+) -> None:
     """Ejecuta validación Walk-Forward completa."""
-    cfg = load_run_config(config)
+    cfg = _apply_seed_override(load_run_config(config), seed)
+    console.print(
+        f"[cyan]Semillas:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
+    )
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),

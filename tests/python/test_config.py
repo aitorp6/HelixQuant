@@ -90,3 +90,36 @@ def test_top_n_strategies_validation():
     assert rc_custom.top_n_strategies == 3
     with pytest.raises(ValueError):
         RunConfig(data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"), top_n_strategies=0)
+
+
+def test_random_seed_parsing_and_resolution():
+    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig
+
+    assert EvolutionModel(seed=None).seed is None
+    assert EvolutionModel(seed="random").seed is None
+    assert EvolutionModel(seed="RANDOM").seed is None
+    assert EvolutionModel(seed="12345").seed == 12345
+    assert MonteCarloModel(seed=None).seed is None
+    assert MonteCarloModel(seed="random").seed is None
+
+    for bad in (True, -5, "not_a_seed"):
+        with pytest.raises(ValueError):
+            EvolutionModel(seed=bad)
+
+    rc = RunConfig(
+        data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"),
+        evolution=EvolutionModel(seed=None),
+        monte_carlo=MonteCarloModel(seed="random"),
+    )
+    r1 = rc.resolve_seeds()
+    r2 = rc.resolve_seeds()
+    assert rc.evolution.seed is None
+    assert rc.monte_carlo.seed is None
+    assert isinstance(r1.evolution.seed, int) and 1 <= r1.evolution.seed < 2**53
+    assert isinstance(r1.monte_carlo.seed, int) and 1 <= r1.monte_carlo.seed < 2**53
+    assert isinstance(r2.evolution.seed, int) and 1 <= r2.evolution.seed < 2**53
+    assert r1.evolution.seed != r2.evolution.seed
+
+    rust_dict = rc.to_rust_evolution_dict(ROOT / "configs" / "instruments.yaml")
+    assert isinstance(rust_dict["seed"], int)
+    assert 1 <= rust_dict["seed"] < 2**53

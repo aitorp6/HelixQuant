@@ -39,14 +39,17 @@ genetrader inspect data/MES_PriceData_15min.csv --symbol MES
 Executes the full evolutionary pipeline from a YAML configuration: Train evolution, Validation candidate selection, Holdout OOS evaluation, Monte Carlo simulation, Parameter Sensitivity, Plotly HTML reporting, and automatic strategy exports.
 
 ```bash
-genetrader run CONFIG_PATH
+genetrader run CONFIG_PATH [--seed INT|random]
 ```
 
-**Example:**
+**Examples:**
 
 ```bash
 genetrader run configs/mnq_60m_islands.yaml
+genetrader run configs/mnq_60m_islands.yaml --seed random
 ```
+
+> Resolved `evolution` and `monte_carlo` seeds are printed and saved in `runs/<run>/config.yaml` and `summary.json` so any random run can be reproduced later.
 
 ---
 
@@ -55,13 +58,14 @@ genetrader run configs/mnq_60m_islands.yaml
 Runs rolling or anchored Walk-Forward evolution across multiple chronological folds, computes Walk-Forward Efficiency (`WFE`), runs Monte Carlo on combined OOS trades, and writes a stitched OOS HTML report.
 
 ```bash
-genetrader walk-forward CONFIG_PATH
+genetrader walk-forward CONFIG_PATH [--seed INT|random]
 ```
 
-**Example:**
+**Examples:**
 
 ```bash
 genetrader walk-forward configs/mnq_60m_quick.yaml
+genetrader walk-forward configs/mnq_60m_quick.yaml --seed random
 ```
 
 ---

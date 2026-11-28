@@ -1,10 +1,44 @@
 from __future__ import annotations
 
+import secrets
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
+
+
+def generate_random_seed() -> int:
+    """Return a positive random seed safe across Python, Rust u64, YAML, and JSON."""
+    return secrets.randbelow(2**53 - 1) + 1
+
+
+def parse_seed_value(v: Any) -> int | None:
+    """Parse an integer seed or random-seed sentinel ('random', 'auto', 'none', null)."""
+    if v is None:
+        return None
+    if isinstance(v, bool):
+        raise ValueError("seed must be a non-negative integer, 'random', or null")
+    if isinstance(v, int):
+        if v < 0 or v >= 2**64:
+            raise ValueError("seed must be between 0 and 2**64 - 1")
+        return v
+    if isinstance(v, str):
+        s = v.strip().lower()
+        if s in {"random", "auto", "none", ""}:
+            return None
+        try:
+            n = int(s)
+        except ValueError as exc:
+            raise ValueError(
+                f"Invalid seed value: {v!r}. Use a non-negative integer, 'random', or null."
+            ) from exc
+        if n < 0 or n >= 2**64:
+            raise ValueError(
+                f"Invalid seed value: {v!r}. Use a non-negative integer, 'random', or null."
+            )
+        return n
+    raise ValueError(f"Invalid seed value: {v!r}. Use a non-negative integer, 'random', or null.")
 
 
 class InstrumentConfig(BaseModel):
@@ -96,11 +130,16 @@ class EvolutionModel(BaseModel):
     tournament_size: int = 3
     elite_count: int = 4
     hall_of_fame_size: int = 10
-    seed: int = 42
+    seed: int | None = 42
     fresh_blood_interval: int = 0
     fresh_blood_ratio: float = 0.15
     stagnation_generations: int = 0
     stagnation_replace_ratio: float = 0.50
+
+    @field_validator("seed", mode="before")
+    @classmethod
+    def _validate_seed(cls, v: Any) -> int | None:
+        return parse_seed_value(v)
 
 
 class WalkForwardModel(BaseModel):
@@ -119,7 +158,12 @@ class MonteCarloModel(BaseModel):
     extra_slippage_ticks_max: int = 1
     trade_skip_prob: float = 0.0
     ruin_dd_pct: float = 30.0
-    seed: int = 42
+    seed: int | None = 42
+
+    @field_validator("seed", mode="before")
+    @classmethod
+    def _validate_seed(cls, v: Any) -> int | None:
+        return parse_seed_value(v)
 
 
 class SensitivityModel(BaseModel):
@@ -167,6 +211,14 @@ class RunConfig(BaseModel):
         default_factory=lambda: ["json", "readable", "python", "ninjascript"]
     )
     plotly_include_js: bool | str = True
+
+    def resolve_seeds(self) -> "RunConfig":
+        resolved = self.model_copy(deep=True)
+        if resolved.evolution.seed is None:
+            resolved.evolution.seed = generate_random_seed()
+        if resolved.monte_carlo.seed is None:
+            resolved.monte_carlo.seed = generate_random_seed()
+        return resolved
 
     def resolve_instrument(self, instruments_yaml: Path | None = None) -> InstrumentConfig:
         if isinstance(self.instrument, InstrumentConfig):
@@ -223,7 +275,11 @@ class RunConfig(BaseModel):
             "tournament_size": self.evolution.tournament_size,
             "elite_count": self.evolution.elite_count,
             "hall_of_fame_size": self.evolution.hall_of_fame_size,
-            "seed": self.evolution.seed,
+            "seed": (
+                self.evolution.seed
+                if self.evolution.seed is not None
+                else generate_random_seed()
+            ),
             "fresh_blood_interval": self.evolution.fresh_blood_interval,
             "fresh_blood_ratio": self.evolution.fresh_blood_ratio,
             "stagnation_generations": self.evolution.stagnation_generations,
