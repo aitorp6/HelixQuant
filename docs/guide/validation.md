@@ -1,0 +1,64 @@
+# Backtesting & Anti-Overfitting Validation
+
+## Futures Execution Model (`OnBarClose`)
+
+The backtester (`crates/genetic_core/src/backtest/engine.rs`) is strictly free of look-ahead bias and mirrors NinjaTrader 8 `Calculate.OnBarClose` semantics:
+
+1. **Signal vs. Fill Timing:** Entry and signal-exit rules evaluated at bar `i` close are queued and executed at `Open[i + 1]`.
+2. **Tick Rounding & Slippage:**
+   - Entries and stop/market exits pay adverse slippage (`slippage_ticks * tick_size`), rounded to `tick_size`.
+   - Limit `TakeProfit` orders fill at the exact target price without adverse slippage.
+3. **Commissions:** `2 * commission_per_side * contracts` is deducted per round-trip trade.
+4. **Intrabar Order Management (per bar `j`):**
+   - **Gap Check:** If a position carried from an earlier bar opens beyond its active stop (`Open[j] <= SL` for Long, `Open[j] >= SL` for Short), it exits immediately at `Open[j]` plus adverse slippage.
+   - **Conservative Tie-Break:** If both Stop Loss and Take Profit fall inside `[Low[j], High[j]]`, **Stop Loss always executes first**.
+   - **Breakeven & Trailing Updates:** Evaluated after checking the bar's existing stop, so updated stop levels take effect starting on bar `j + 1`.
+   - **Intraday EOD Flat & Max Bars:** If `eod_flat_min` is configured and `minutes_of_day[j] >= eod_flat_min`, the position is closed at `Close[j]` plus adverse slippage (and new entries are blocked on EOD bars).
+5. **Daily Mark-to-Market Metrics:** Daily ending equity (realized + unrealized PnL at each `day_index` close) is used to compute annualized Sharpe, Sortino, and Calmar ratios (`sqrt(252)`), making metrics comparable across 5m, 15m, and 60m timeframes.
+
+---
+
+## Chronological Splits (Train / Validation / Test)
+
+In `genetrader run`:
+
+- **`train_pct` (e.g., `0.60`):** Evolutionary search runs exclusively on this earliest block.
+- **`val_pct` (e.g., `0.20`):** All candidates in the Hall of Fame are evaluated on the Validation slice; the runner picks the best Validation Sharpe (with `>= 5` trades) to prevent picking an overfitted Train outlier. Set `val_pct: 0.0` to skip Validation and pick `hof[0]`.
+- **Holdout Test (`1 - train_pct - val_pct`):** Never seen during evolution or selection. Final out-of-sample metrics and Monte Carlo / Sensitivity reports are computed here.
+
+---
+
+## Walk-Forward Analysis
+
+`genetrader walk-forward` validates whether the evolutionary pipeline consistently discovers profitable rules out-of-sample across consecutive market regimes:
+
+- **Rolling (`anchored: false`):** Fixed-width In-Sample window slides forward by `out_of_sample_bars` each fold.
+- **Anchored (`anchored: true`):** In-Sample window starts at bar `0` and expands with each fold.
+- **Outputs:**
+  - Individual `is_metrics`, `oos_metrics`, and `best_genome` per fold.
+  - Stitched continuous out-of-sample equity curve (`combined_oos_equity`) and combined trade metrics (`combined_oos_metrics`).
+  - **Walk-Forward Efficiency (`WFE`):** Ratio of annualized OOS return to annualized IS return across folds.
+
+---
+
+## Monte Carlo Stress Testing
+
+Implemented in `crates/genetic_core/src/validation/monte_carlo.rs` and parallelized with `rayon`:
+
+- **Bootstrap (`with_replacement: true`):** Samples `N` trades with replacement across `simulations` runs to estimate confidence bands (`P5`, `P25`, `P50`, `P75`, `P95`) for equity and Max Drawdown.
+- **Permutation (`with_replacement: false`):** Randomly reorders the exact trade sequence (preserving final PnL when stress is 0 while measuring path-dependent drawdown risk).
+- **Execution Stress:**
+  - `extra_slippage_ticks_max`: Adds random extra adverse slippage `0..=max` ticks per trade.
+  - `trade_skip_prob`: Randomly omits fills (simulating missed limit/latency fills).
+- **Risk Summaries:** Computes `prob_positive` and `prob_ruin` (probability of hitting `ruin_dd_pct`).
+
+---
+
+## Parameter Sensitivity Analysis
+
+`crates/genetic_core/src/validation/sensitivity.rs` perturbs the selected strategy by `perturbation_pcts` (default `[-20%, -10%, +10%, +20%]`) across two dimensions independently:
+
+1. All indicator periods/parameters inside the AST (clamped to valid `ParamSpec` bounds).
+2. Stop Loss and Take Profit distances.
+
+It reports `profitable_ratio` (fraction of perturbed variants remaining net profitable) and `sharpe_stability` (average perturbed Sharpe divided by base Sharpe), exposing fragile over-optimized parameters at a glance.

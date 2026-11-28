@@ -1,0 +1,210 @@
+# YAML Configuration Reference
+
+Every experiment (`genetrader run`) and Walk-Forward study (`genetrader walk-forward`) is configured via a YAML file validated by **Pydantic v2** (`python/genetrader/config.py`).
+
+Starter templates are located in `configs/`:
+
+- `configs/mnq_60m_quick.yaml` — Fast scalar GA starter on `MNQ` 60-minute bars
+- `configs/mnq_60m_islands.yaml` — 3-island heterogeneous search with periodic ring crossover
+- `configs/mes_15m_default.yaml` — Multi-objective NSGA-II search on `MES` 15-minute bars
+- `configs/mnq_5m_intraday.yaml` — RTH intraday search on `MNQ` 5-minute bars
+
+---
+
+## Complete Annotated Example
+
+```yaml
+experiment_name: mes_15m_example
+output_dir: runs
+
+# Preset name from configs/instruments.yaml ("MES", "MNQ", "ES", "NQ")
+# or an inline dictionary with custom instrument fields.
+instrument: MES
+
+data:
+  csv_path: data/MES_PriceData_15min.csv
+  symbol: null
+  train_pct: 0.60
+  val_pct: 0.20
+
+grammar:
+  max_depth: 4
+  max_nodes: 14
+  max_shift: 3
+  allow_exit_rules: true
+  direction: LongShort
+  entry_start_min: 570
+  entry_end_min: 945
+  eod_flat_min: 960
+  allowed_days_mask: 127
+  sl_ticks_range: [12, 64]
+  tp_ticks_range: [16, 128]
+  allow_atr_stops: true
+  allow_trailing: true
+  allow_breakeven: true
+  max_bars_range: null
+  enabled_indicators: []
+
+fitness:
+  mode: scalar
+  scalar_weights:
+    - { metric: sharpe, weight: 0.40 }
+    - { metric: calmar, weight: 0.30 }
+    - { metric: profit_factor, weight: 0.20 }
+    - { metric: equity_r2, weight: 0.10 }
+  nsga2_objectives:
+    - { metric: calmar, direction: maximize }
+    - { metric: max_drawdown_pct, direction: minimize }
+    - { metric: node_count, direction: minimize }
+  min_trades: 30
+  max_drawdown_pct_limit: 30.0
+  parsimony_coeff: 0.005
+
+backtest:
+  initial_capital: 25000.0
+  contracts: 1
+  warmup_bars: 60
+
+evolution:
+  population_size: 80
+  generations: 25
+  crossover_prob: 0.75
+  mutation_prob: 0.30
+  tournament_size: 3
+  elite_count: 4
+  hall_of_fame_size: 10
+  seed: 42
+  fresh_blood_interval: 0
+  fresh_blood_ratio: 0.15
+  stagnation_generations: 0
+  stagnation_replace_ratio: 0.50
+
+islands:
+  enabled: false
+  migration_interval: 5
+  migration_count: 2
+  topology: ring
+  migration_mode: crossover
+  islands: []
+
+walk_forward:
+  enabled: false
+  n_splits: 5
+  train_ratio: 0.70
+  in_sample_bars: null
+  out_of_sample_bars: null
+  anchored: false
+
+monte_carlo:
+  enabled: true
+  simulations: 1000
+  with_replacement: true
+  extra_slippage_ticks_max: 1
+  trade_skip_prob: 0.0
+  ruin_dd_pct: 30.0
+  seed: 42
+
+sensitivity:
+  enabled: true
+  perturbation_pcts: [-0.2, -0.1, 0.1, 0.2]
+
+export_formats: ["json", "readable", "python", "ninjascript"]
+plotly_include_js: true
+```
+
+---
+
+## Section-by-Section Reference
+
+### Top-Level & `data`
+
+| Field | Type / Default | Description |
+|---|---|---|
+| `experiment_name` | `str` (`"experiment"`) | Name suffix for `runs/YYYYMMDD_HHMMSS_<name>/` |
+| `output_dir` | `str` (`"runs"`) | Base output directory |
+| `instrument` | `str \| dict` (`"MES"`) | Instrument preset key or custom `InstrumentConfig` |
+| `data.csv_path` | `str` (required) | Path to OHLCV CSV file |
+| `data.symbol` | `str \| null` (`null`) | Override inferred ticker symbol |
+| `data.train_pct` | `float` (`0.60`) | In-Sample training fraction (`> 0.0`) |
+| `data.val_pct` | `float` (`0.20`) | Validation fraction (`>= 0.0`, `train_pct + val_pct < 1.0`). Test is the remainder. |
+| `top_n_strategies` | `int` (`5`) | Number of top strategies (`1..50`) persisted under `strategies/rank_XX/` and rendered as individual tabs in `report.html` |
+| `export_formats` | `list[str]` | Formats exported automatically (`json`, `yaml`, `readable`, `python`, `ninjascript`) |
+| `plotly_include_js` | `bool \| str` (`true`) | `true` embeds Plotly.js for offline HTML; `"cdn"` produces smaller HTML files |
+
+---
+
+### `grammar`
+
+Controls the STGP search space, trading direction, risk-management genes, and intraday session rules.
+
+| Field | Type / Default | Description |
+|---|---|---|
+| `max_depth` | `int` (`4`) | Maximum AST depth |
+| `max_nodes` | `int` (`15`) | Maximum nodes per boolean expression tree |
+| `max_shift` | `int` (`3`) | Maximum bar shift `[0..max_shift]` for indicator references |
+| `allow_exit_rules` | `bool` (`false`) | Also evolve signal-based `exit_long` / `exit_short` trees |
+| `direction` | `"LongOnly" \| "ShortOnly" \| "LongShort" \| "LongShortSymmetric"` | Allowed trading direction (`"LongShort"` evolves independent trees; `"LongShortSymmetric"` evolves Long rules and mirrors Short rules semantically) |
+| `entry_start_min` | `int` (`0`) | Entry window start in minutes from midnight (`HH * 60 + MM`, e.g., `570 = 09:30`) |
+| `entry_end_min` | `int` (`1439`) | Entry window end in minutes from midnight (`945 = 15:45`). Overnight windows supported when `start > end`. |
+| `eod_flat_min` | `int \| null` (`null`) | Forced intraday close minute (e.g., `960 = 16:00`). `null` allows overnight holds. |
+| `allowed_days_mask` | `int` (`127`) | 7-bit mask: Mon=`1`, Tue=`2`, Wed=`4`, Thu=`8`, Fri=`16`, Sat=`32`, Sun=`64` (`31` = Mon–Fri, `127` = all days) |
+| `sl_ticks_range` | `[int, int]` (`[8, 80]`) | Min/max Stop Loss ticks when using tick stops |
+| `tp_ticks_range` | `[int, int]` (`[12, 160]`) | Min/max Take Profit ticks when using tick targets |
+| `allow_atr_stops` | `bool` (`true`) | Allow `AtrMultiple` stops/targets |
+| `allow_trailing` | `bool` (`true`) | Allow evolving `TrailingStop` |
+| `allow_breakeven` | `bool` (`true`) | Allow evolving `BreakevenTrigger` |
+| `max_bars_range` | `[int, int] \| null` (`null`) | Optional `[min, max]` time-stop bar range |
+| `enabled_indicators` | `list[str]` (`[]`) | Empty list enables all 32 indicators; otherwise restrict to named indicators |
+
+!!! info "Semantic Mirroring in `LongShortSymmetric`"
+    When `direction: LongShortSymmetric` is active, only `entry_long` (and optional `exit_long`) evolve and count toward `max_nodes` / parsimony penalties. `entry_short` and `exit_short` are derived automatically:
+
+    - **Price / Trend & Channels:** `Gt` $\leftrightarrow$ `Lt`, `CrossAbove` $\leftrightarrow$ `CrossBelow`, `Rising` $\leftrightarrow$ `Falling`, and mirror pairs (`High` $\leftrightarrow$ `Low`, `BBUpper` $\leftrightarrow$ `BBLower`, `KeltnerUpper` $\leftrightarrow$ `KeltnerLower`, `DonchianHigh` $\leftrightarrow$ `DonchianLow`, `PrevSessionHigh` $\leftrightarrow$ `PrevSessionLow`).
+    - **Directional Oscillators:** `Oscillator100` (`RSI`, `StochK`, `StochD`) transforms constants $c \rightarrow 100 - c$ (e.g., `RSI < 30` $\rightarrow$ `RSI > 70`); `OscillatorCentered` (`MACD*`, `ROC`, `CCI`) negates constants $c \rightarrow -c$.
+    - **Non-Directional Regime Filters Preserved:** `ADX`, `Volatility` (`ATR`, `ATRSMA`, `BBWidth`, `BarRange`), and `Volume` (`Volume`, `VolumeSMA`) comparisons remain **unchanged** for both Long and Short entries.
+
+---
+
+### `fitness`
+
+| Field | Type / Default | Description |
+|---|---|---|
+| `mode` | `"scalar" \| "nsga2"` (`"scalar"`) | Optimization mode |
+| `scalar_weights` | `list[{metric, weight}]` | Weighted linear combination used when `mode == "scalar"` |
+| `nsga2_objectives` | `list[{metric, direction}]` | Pareto objectives (`maximize` / `minimize`) when `mode == "nsga2"` |
+| `min_trades` | `int` (`20`) | Minimum trades required before applying infeasibility penalty |
+| `max_drawdown_pct_limit` | `float` (`35.0`) | Maximum allowed drawdown % before penalty |
+| `parsimony_coeff` | `float` (`0.005`) | Penalty subtracted per AST node in scalar mode |
+
+See [Metrics Reference](../reference/metrics.md) for the full list of 14 available `metric` names.
+
+---
+
+### `backtest` & `evolution`
+
+| Field | Default | Description |
+|---|---|---|
+| `backtest.initial_capital` | `25000.0` | Starting account equity ($) |
+| `backtest.contracts` | `1` | Fixed contract quantity per trade |
+| `backtest.warmup_bars` | `60` | Minimum bar index before entry signals can trigger |
+| `evolution.population_size` | `80` | Population size (or total default across islands) |
+| `evolution.generations` | `20` | Number of evolutionary generations |
+| `evolution.crossover_prob` | `0.75` | Crossover probability |
+| `evolution.mutation_prob` | `0.30` | Mutation probability |
+| `evolution.tournament_size` | `3` | Tournament selection size |
+| `evolution.elite_count` | `4` | Deduplicated elites preserved per generation (scalar mode) |
+| `evolution.hall_of_fame_size` | `10` | Number of unique top strategies retained |
+| `evolution.seed` | `42` | Global RNG seed for deterministic parallel runs |
+| `evolution.fresh_blood_interval` | `0` | Inject new random individuals every `K` generations (`0` = disabled; e.g., `5`–`10` for long runs) |
+| `evolution.fresh_blood_ratio` | `0.15` | Fraction of worst individuals replaced during periodic Fresh Blood (`0.0..0.9`; elites always protected) |
+| `evolution.stagnation_generations` | `0` | Trigger a fresh-blood restart wave if best fitness fails to improve for `N` consecutive generations (`0` = disabled) |
+| `evolution.stagnation_replace_ratio` | `0.50` | Fraction of worst individuals replaced when stagnation triggers (elites always protected) |
+
+---
+
+### `islands`, `walk_forward`, `monte_carlo`, `sensitivity`
+
+- **`islands`:** Detailed in [Heterogeneous Island Model](islands.md).
+- **`walk_forward`:** `n_splits` (`5`), `train_ratio` (`0.70`), optional fixed `in_sample_bars` / `out_of_sample_bars`, and `anchored` (`false` = rolling, `true` = expanding).
+- **`monte_carlo`:** `simulations` (`1000`), `with_replacement` (`true`), `extra_slippage_ticks_max` (`1`), `trade_skip_prob` (`0.0`), `ruin_dd_pct` (`30.0`), `seed` (`42`).
+- **`sensitivity`:** `perturbation_pcts` (`[-0.2, -0.1, 0.1, 0.2]`).

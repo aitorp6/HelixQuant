@@ -1,0 +1,41 @@
+# Fitness & Backtest Metrics
+
+All metrics are computed in `crates/genetic_core/src/backtest/metrics.rs` and mapped in `crates/genetic_core/src/evolution/fitness.rs`.
+
+## Available `MetricName` Identifiers
+
+Use any of the following snake_case names inside `fitness.scalar_weights` or `fitness.nsga2_objectives`:
+
+| Metric Name | Definition / Formula | Clamp in Fitness |
+|---|---|---|
+| `sharpe` | Annualized Sharpe over daily returns: $(\bar{r} / s_r)\sqrt{252}$ | `[-5.0, 10.0]` |
+| `sortino` | Annualized Sortino using downside deviation ($\sqrt{252}$) | `[-5.0, 12.0]` |
+| `calmar` | Annualized CAGR % divided by `max_drawdown_pct` | `[-5.0, 10.0]` |
+| `profit_factor` | `gross_profit / gross_loss` (capped at `99.0` in report) | `[0.0, 5.0]` |
+| `sqn` | System Quality Number: $\sqrt{\min(N, 100)} \cdot \bar{P} / \sigma_P$ | `[-5.0, 10.0]` |
+| `net_profit` | Total net PnL in USD after commissions & slippage | Unclamped |
+| `equity_r2` | Linear trend $R^2$ of daily equity curve (`0.0` if negative slope) | `[0.0, 1.0]` |
+| `max_drawdown_pct` | Maximum peak-to-trough percentage drawdown of daily equity | Unclamped |
+| `max_drawdown_usd` | Maximum peak-to-trough dollar drawdown of daily equity | Unclamped |
+| `win_rate` | `winning_trades / total_trades` in `[0.0, 1.0]` | `[0.0, 1.0]` |
+| `expectancy` | Average net profit per trade (`net_profit / total_trades`) | Unclamped |
+| `node_count` | Total AST nodes across active entry/exit trees | Unclamped |
+| `trade_count` | Total closed trades (`total_trades`) | Unclamped |
+| `ulcer_index` | Root-mean-square of daily percentage drawdowns | Unclamped |
+
+---
+
+## Scalar Fitness & Penalties (`mode: scalar`)
+
+1. **Insufficient Trades (`total_trades < min_trades`):**
+   Returns `-1000.0 + (total_trades / min_trades) * 500.0`, giving evolution a smooth gradient toward strategies that trade frequently enough.
+2. **Excessive Drawdown (`max_drawdown_pct > max_drawdown_pct_limit`):**
+   Returns `-500.0 - (max_drawdown_pct - max_drawdown_pct_limit) * 10.0`.
+3. **Feasible Strategies:**
+   $$\text{fitness} = \left(\sum_k w_k \cdot \text{metric}_k\right) - \text{parsimony\_coeff} \times \text{node\_count}$$
+
+---
+
+## Multi-Objective NSGA-II (`mode: nsga2`)
+
+Each objective is converted to minimization internally (negating `maximize` objectives). Infeasible candidates (`total_trades < min_trades` or `max_drawdown_pct > max_drawdown_pct_limit`) receive a large penalty vector so feasible candidates always dominate them. Survivors are selected by Pareto **non-dominated rank** first and **crowding distance** second, preserving a diverse trade-off frontier.

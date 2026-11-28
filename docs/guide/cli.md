@@ -1,0 +1,112 @@
+# CLI Reference
+
+All commands are exposed via the `genetrader` entry point (`python/genetrader/cli.py`).
+
+```bash
+genetrader --help
+```
+
+---
+
+## `genetrader indicators`
+
+Lists every indicator registered in `IndicatorRegistry`, along with its semantic domain (`SeriesDomain`), parameter names, and warmup hint.
+
+```bash
+genetrader indicators
+```
+
+---
+
+## `genetrader inspect`
+
+Parses and validates a CSV dataset using the Rust CSV loader and prints summary metadata as JSON.
+
+```bash
+genetrader inspect CSV_PATH [--symbol TEXT]
+```
+
+**Example:**
+
+```bash
+genetrader inspect data/MES_PriceData_15min.csv --symbol MES
+```
+
+---
+
+## `genetrader run`
+
+Executes the full evolutionary pipeline from a YAML configuration: Train evolution, Validation candidate selection, Holdout OOS evaluation, Monte Carlo simulation, Parameter Sensitivity, Plotly HTML reporting, and automatic strategy exports.
+
+```bash
+genetrader run CONFIG_PATH
+```
+
+**Example:**
+
+```bash
+genetrader run configs/mnq_60m_islands.yaml
+```
+
+---
+
+## `genetrader walk-forward`
+
+Runs rolling or anchored Walk-Forward evolution across multiple chronological folds, computes Walk-Forward Efficiency (`WFE`), runs Monte Carlo on combined OOS trades, and writes a stitched OOS HTML report.
+
+```bash
+genetrader walk-forward CONFIG_PATH
+```
+
+**Example:**
+
+```bash
+genetrader walk-forward configs/mnq_60m_quick.yaml
+```
+
+---
+
+## `genetrader backtest`
+
+Evaluates any saved genome JSON file (either `best_genome.json` or an exported `best_strategy.json` with `{"genome": ...}`) on any CSV file and instrument preset.
+
+```bash
+genetrader backtest GENOME_PATH --csv CSV_PATH [--instrument MES] [--contracts 1] [--capital 25000.0]
+```
+
+**Example:**
+
+```bash
+genetrader backtest runs/20261128_204137_mnq_60m_islands/best_genome.json \
+  --csv data/MES_PriceData_15min.csv \
+  --instrument MES \
+  --contracts 2
+```
+
+---
+
+## `genetrader report`
+
+Regenerates `report.html` from a run directory's saved `report_payload.json` without re-running evolution or backtesting.
+
+```bash
+genetrader report RUN_DIR
+```
+
+---
+
+## `genetrader export`
+
+Exports a saved genome JSON file to any registered format (`json`, `yaml`, `readable`, `python`, `ninjascript`).
+
+```bash
+genetrader export GENOME_PATH [--format/-f FORMAT] [--output/-o OUT_PATH] [--name STRATEGY_NAME]
+```
+
+**Examples:**
+
+```bash
+genetrader export runs/<run_dir>/best_genome.json -f ninjascript -o MyStrat.cs --name MyStrat
+genetrader export runs/<run_dir>/best_genome.json -f python -o my_strat.py
+genetrader export runs/<run_dir>/best_genome.json -f yaml -o my_strat.yaml
+```
