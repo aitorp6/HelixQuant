@@ -24,7 +24,7 @@ Generates an independent Python script containing:
 - A CLI entry point so you can run it anywhere without the Rust extension:
 
 ```bash
-python best_strategy.py --csv data/MNQ_PriceData_60min.csv
+python best_strategy.py --csv data/MNQ_15min_2024_2026_sample.csv
 ```
 
 Automated parity tests in `tests/python/test_exporters.py` assert exact equality of `total_trades` and `net_profit` between the Rust core and the exported Python script.

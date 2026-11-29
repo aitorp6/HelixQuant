@@ -89,7 +89,7 @@ def test_ninjascript_and_readable_exporters():
 
 
 def test_rust_vs_python_standalone_parity():
-    csv_path = ROOT / "data" / "MNQ_PriceData_60min.csv"
+    csv_path = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
     df = pd.read_csv(csv_path, encoding="utf-8-sig")
     inst = {
         "symbol": "MNQ",
@@ -125,7 +125,7 @@ def test_rust_vs_python_standalone_parity():
 
 
 def test_symmetric_direction_exporters_and_parity():
-    csv_path = ROOT / "data" / "MNQ_PriceData_60min.csv"
+    csv_path = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
     df = pd.read_csv(csv_path, encoding="utf-8-sig")
     inst = {
         "symbol": "MNQ",
@@ -165,7 +165,7 @@ def test_symmetric_direction_exporters_and_parity():
 
 
 def _assert_rust_python_parity(genome: dict, start_idx: int = 0, end_idx: int = 4500) -> None:
-    csv_path = ROOT / "data" / "MNQ_PriceData_60min.csv"
+    csv_path = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
     df = pd.read_csv(csv_path, encoding="utf-8-sig")
     inst = {
         "symbol": "MNQ",

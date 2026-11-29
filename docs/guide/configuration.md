@@ -4,10 +4,11 @@ Every experiment (`genetrader run`) and Walk-Forward study (`genetrader walk-for
 
 Starter templates are located in `configs/`:
 
-- `configs/mnq_60m_quick.yaml` — Fast scalar GA starter on `MNQ` 60-minute bars
-- `configs/mnq_60m_islands.yaml` — 3-island heterogeneous search with periodic ring crossover
-- `configs/mes_15m_default.yaml` — Multi-objective NSGA-II search on `MES` 15-minute bars
-- `configs/mnq_5m_intraday.yaml` — RTH intraday search on `MNQ` 5-minute bars
+- `configs/mnq_15m_quick.yaml` — Fast scalar GA starter on the included `MNQ` 15-minute sample (`2024–2026`)
+- `configs/mnq_15m_islands.yaml` — 3-island heterogeneous symmetric search with periodic ring crossover
+- `configs/mnq_15m_intraday.yaml` — RTH intraday NSGA-II search on `MNQ` 15-minute sample
+
+*(Place your private datasets in `data/local/` and personal configs in `configs/local/` — both are gitignored).*
 
 ---
 
@@ -22,7 +23,7 @@ output_dir: runs
 instrument: MES
 
 data:
-  csv_path: data/MES_PriceData_15min.csv
+  csv_path: data/MNQ_15min_2024_2026_sample.csv
   symbol: null
   train_pct: 0.60
   val_pct: 0.20

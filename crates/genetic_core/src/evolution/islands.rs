@@ -675,7 +675,7 @@ mod tests {
     #[test]
     fn test_islands_deterministic_reproducibility() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None)
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
             .unwrap()
             .slice(0, 3500)
             .unwrap();
@@ -698,7 +698,7 @@ mod tests {
     #[test]
     fn test_islands_cross_island_hybridization_and_topologies() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None)
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
             .unwrap()
             .slice(0, 2500)
             .unwrap();
@@ -722,7 +722,7 @@ mod tests {
     #[test]
     fn test_islands_with_fresh_blood() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None)
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
             .unwrap()
             .slice(0, 2000)
             .unwrap();

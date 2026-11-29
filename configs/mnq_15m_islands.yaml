@@ -1,0 +1,85 @@
+experiment_name: mnq_15m_islands
+output_dir: runs
+instrument: MNQ
+
+data:
+  csv_path: data/MNQ_15min_2024_2026_sample.csv
+  train_pct: 0.60
+  val_pct: 0.20
+
+grammar:
+  max_depth: 3
+  max_nodes: 12
+  max_shift: 3
+  allow_exit_rules: true
+  direction: LongShortSymmetric
+  session_preset: RTH
+  sl_ticks_range: [12, 60]
+  tp_ticks_range: [16, 120]
+  allow_atr_stops: true
+  allow_trailing: true
+  allow_breakeven: true
+
+fitness:
+  mode: scalar
+  min_trades: 30
+  max_drawdown_pct_limit: 30.0
+  parsimony_coeff: 0.005
+
+backtest:
+  initial_capital: 25000.0
+  contracts: 1
+  warmup_bars: 60
+
+evolution:
+  population_size: 60
+  generations: 20
+  crossover_prob: 0.75
+  mutation_prob: 0.30
+  tournament_size: 3
+  elite_count: 3
+  hall_of_fame_size: 10
+  seed: 42
+  fresh_blood_interval: 5
+  fresh_blood_ratio: 0.15
+  stagnation_generations: 8
+  stagnation_replace_ratio: 0.40
+
+islands:
+  enabled: true
+  migration_interval: 5
+  migration_count: 2
+  topology: ring
+  migration_mode: crossover
+  islands:
+    - name: trend
+      population_size: 20
+      mutation_prob: 0.25
+      grammar:
+        enabled_indicators: ["Close", "EMA", "SMA", "WMA", "ADX", "ATR"]
+      fitness:
+        scalar_weights:
+          - { metric: calmar, weight: 0.60 }
+          - { metric: sharpe, weight: 0.40 }
+    - name: mean_reversion
+      population_size: 20
+      mutation_prob: 0.35
+      grammar:
+        enabled_indicators: ["Close", "RSI", "StochK", "StochD", "BBUpper", "BBLower", "VWAP"]
+    - name: breakout
+      population_size: 20
+      grammar:
+        enabled_indicators: ["Close", "High", "Low", "DonchianHigh", "DonchianLow", "KeltnerUpper", "KeltnerLower", "Volume", "VolumeSMA"]
+
+monte_carlo:
+  enabled: true
+  simulations: 500
+  seed: 42
+
+sensitivity:
+  enabled: true
+  perturbation_pcts: [-0.2, -0.1, 0.1, 0.2]
+
+top_n_strategies: 5
+export_formats: ["json", "readable", "python", "ninjascript"]
+plotly_include_js: true

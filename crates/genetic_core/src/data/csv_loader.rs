@@ -249,17 +249,26 @@ mod tests {
     #[test]
     fn test_load_real_csv_datasets() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let cases = [
-            ("data/MES_PriceData_15min.csv", "MES", 158_429usize, 15u32),
-            ("data/MES_PriceData_5min.csv", "MES", 475_384usize, 5u32),
-            ("data/MNQ_PriceData_15min.csv", "MNQ", 143_041usize, 15u32),
-            ("data/MNQ_PriceData_5min.csv", "MNQ", 479_667usize, 5u32),
-            ("data/MNQ_PriceData_60min.csv", "MNQ", 43_231usize, 60u32),
+        let sample = root.join("data/MNQ_15min_2024_2026_sample.csv");
+        assert!(sample.exists(), "Missing sample CSV: {}", sample.display());
+        let md_sample = load_csv(&sample, None).expect("Failed loading sample CSV");
+        assert_eq!(md_sample.symbol, "MNQ");
+        assert_eq!(md_sample.len(), 65_820);
+        assert_eq!(md_sample.timeframe_minutes, 15);
+
+        let local_cases = [
+            ("data/local/MES_PriceData_15min.csv", "MES", 158_429usize, 15u32),
+            ("data/local/MES_PriceData_5min.csv", "MES", 475_384usize, 5u32),
+            ("data/local/MNQ_PriceData_15min.csv", "MNQ", 143_041usize, 15u32),
+            ("data/local/MNQ_PriceData_5min.csv", "MNQ", 479_667usize, 5u32),
+            ("data/local/MNQ_PriceData_60min.csv", "MNQ", 43_231usize, 60u32),
         ];
-        for (rel, expected_sym, expected_rows, expected_tf) in cases {
+        for (rel, expected_sym, expected_rows, expected_tf) in local_cases {
             let p = root.join(rel);
-            assert!(p.exists(), "Missing test CSV: {}", p.display());
-            let md = load_csv(&p, None).expect("Failed loading CSV");
+            if !p.exists() {
+                continue;
+            }
+            let md = load_csv(&p, None).expect("Failed loading local CSV");
             assert_eq!(md.symbol, expected_sym);
             assert_eq!(md.len(), expected_rows, "Row count mismatch for {rel}");
             assert_eq!(md.timeframe_minutes, expected_tf, "Timeframe mismatch for {rel}");
@@ -269,7 +278,7 @@ mod tests {
     #[test]
     fn test_split_and_walk_forward() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None).unwrap();
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None).unwrap();
         let splits = md.split_chronological(0.6, 0.2).unwrap();
         let val = splits.val.as_ref().unwrap();
         assert_eq!(splits.train.len() + val.len() + splits.test.len(), md.len());

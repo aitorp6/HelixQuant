@@ -19,7 +19,7 @@ genetrader validate CONFIG_PATH [--skip-csv]
 **Example:**
 
 ```bash
-genetrader validate configs/mnq_60m_quick.yaml
+genetrader validate configs/mnq_15m_quick.yaml
 ```
 
 ---
@@ -65,7 +65,7 @@ genetrader inspect CSV_PATH [--symbol TEXT]
 **Example:**
 
 ```bash
-genetrader inspect data/MES_PriceData_15min.csv --symbol MES
+genetrader inspect data/MNQ_15min_2024_2026_sample.csv --symbol MES
 ```
 
 ---
@@ -81,8 +81,8 @@ genetrader run CONFIG_PATH [--seed INT|random]
 **Examples:**
 
 ```bash
-genetrader run configs/mnq_60m_islands.yaml
-genetrader run configs/mnq_60m_islands.yaml --seed random
+genetrader run configs/mnq_15m_islands.yaml
+genetrader run configs/mnq_15m_islands.yaml --seed random
 ```
 
 > Resolved `evolution` and `monte_carlo` seeds are printed and saved in `runs/<run>/config.yaml` and `summary.json` so any random run can be reproduced later.
@@ -100,8 +100,8 @@ genetrader walk-forward CONFIG_PATH [--seed INT|random]
 **Examples:**
 
 ```bash
-genetrader walk-forward configs/mnq_60m_quick.yaml
-genetrader walk-forward configs/mnq_60m_quick.yaml --seed random
+genetrader walk-forward configs/mnq_15m_quick.yaml
+genetrader walk-forward configs/mnq_15m_quick.yaml --seed random
 ```
 
 ---
@@ -118,7 +118,7 @@ genetrader backtest GENOME_PATH --csv CSV_PATH [--instrument MES] [--contracts 1
 
 ```bash
 genetrader backtest runs/20261128_204137_mnq_60m_islands/best_genome.json \
-  --csv data/MES_PriceData_15min.csv \
+  --csv data/MNQ_15min_2024_2026_sample.csv \
   --instrument MES \
   --contracts 2
 ```

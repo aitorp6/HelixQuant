@@ -6,6 +6,9 @@
 /runs
 /site
 /data/*.csv
+!/data/MNQ_15min_2024_2026_sample.csv
+/data/local/
+/configs/local/
 *.so
 *.pyd
 .pytest_cache/

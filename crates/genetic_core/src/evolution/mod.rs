@@ -18,7 +18,7 @@ mod tests {
     #[test]
     fn test_deterministic_parallel_evolution() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None)
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
             .unwrap()
             .slice(0, 4000)
             .unwrap();
@@ -84,7 +84,7 @@ mod tests {
         use crate::genome::mirror::mirror_expr;
 
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None)
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
             .unwrap()
             .slice(0, 3000)
             .unwrap();
@@ -111,7 +111,7 @@ mod tests {
     #[test]
     fn test_fresh_blood_periodic_and_determinism() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None)
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
             .unwrap()
             .slice(0, 2500)
             .unwrap();

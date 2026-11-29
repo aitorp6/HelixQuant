@@ -18,9 +18,9 @@ def test_cli_indicators_and_inspect():
     assert "EMA" in res1.stdout
     assert "VWAP" in res1.stdout
 
-    res2 = runner.invoke(app, ["inspect", str(ROOT / "data" / "MNQ_PriceData_60min.csv")])
+    res2 = runner.invoke(app, ["inspect", str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")])
     assert res2.exit_code == 0
-    assert "43231" in res2.stdout
+    assert "65820" in res2.stdout
 
 
 def test_html_report_generation(tmp_path: Path):
@@ -174,7 +174,7 @@ def test_runner_recreates_run_dir_if_deleted_mid_run(tmp_path: Path):
         experiment_name="resilient_run",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
         evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
@@ -201,7 +201,7 @@ def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
         experiment_name="top3_tabs",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
         evolution=EvolutionModel(population_size=12, generations=2, hall_of_fame_size=6),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
@@ -239,7 +239,7 @@ def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
         experiment_name="random_seed_run",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
         evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2, seed="random"),
         monte_carlo=MonteCarloModel(enabled=True, simulations=20, seed=None),
         sensitivity=SensitivityModel(enabled=False),
@@ -267,7 +267,7 @@ def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
     assert over_fixed.evolution.seed == 777
 
     cli_runner = CliRunner()
-    res = cli_runner.invoke(app, ["run", str(ROOT / "configs" / "mnq_60m_quick.yaml"), "--seed", "bogus"])
+    res = cli_runner.invoke(app, ["run", str(ROOT / "configs" / "mnq_15m_quick.yaml"), "--seed", "bogus"])
     assert res.exit_code != 0
 
 
@@ -298,7 +298,7 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
 
     res_ok = cli_runner.invoke(
         app,
-        ["validate", str(ROOT / "configs" / "mnq_60m_quick.yaml"), "--skip-csv"],
+        ["validate", str(ROOT / "configs" / "mnq_15m_quick.yaml"), "--skip-csv"],
     )
     assert res_ok.exit_code == 0
     assert "Validation OK" in res_ok.stdout
@@ -308,7 +308,7 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
         "experiment_name: bad\n"
         "unknown_top_key: 123\n"
         "data:\n"
-        "  csv_path: data/MNQ_PriceData_60min.csv\n",
+        "  csv_path: data/MNQ_15min_2024_2026_sample.csv\n",
         encoding="utf-8",
     )
     res_bad = cli_runner.invoke(app, ["validate", str(bad_yaml), "--skip-csv"])
@@ -324,7 +324,7 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
         experiment_name="cli_browse",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
         evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
@@ -361,7 +361,7 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
         f"output_dir: {tmp_path / 'wf_runs'}\n"
         f"instrument: MNQ\n"
         f"data:\n"
-        f"  csv_path: data/MNQ_PriceData_60min.csv\n"
+        f"  csv_path: data/MNQ_15min_2024_2026_sample.csv\n"
         f"evolution:\n"
         f"  population_size: 6\n"
         f"  generations: 2\n"
@@ -394,7 +394,7 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
             "backtest",
             str(wf_dir / "best_genome.json"),
             "--csv",
-            "data/MNQ_PriceData_60min.csv",
+            "data/MNQ_15min_2024_2026_sample.csv",
             "--instrument",
             "MNQ",
             "--contracts",
@@ -436,7 +436,7 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
         experiment_name="no_val_edge",
         output_dir=str(tmp_path / "edge_runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv", train_pct=0.7, val_pct=0.0),
+        data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv", train_pct=0.7, val_pct=0.0),
         evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=2),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),

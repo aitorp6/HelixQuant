@@ -77,7 +77,7 @@ mod tests {
     #[test]
     fn test_walk_forward_and_sensitivity_real_csv() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None)
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
             .unwrap()
             .slice(0, 6000)
             .unwrap();

@@ -93,4 +93,4 @@ islands:
         enabled_indicators: ["Close", "ATR", "ATRSMA", "BBWidth", "PrevSessionHigh", "PrevSessionLow", "Volume", "VolumeSMA"]
 ```
 
-See the ready-to-run preset at `configs/mnq_60m_islands.yaml`.
+See the ready-to-run preset at `configs/mnq_15m_islands.yaml`.

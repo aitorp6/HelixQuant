@@ -30,8 +30,11 @@
 ├── AGENTS.md                         # This file (persistent agent memory & invariants)
 ├── configs/
 │   ├── instruments.yaml              # Presets: MES, MNQ, ES, NQ
-│   └── *.yaml                        # Starter & user experiment YAML configs
-├── data/                             # OHLCV CSVs (*.csv are gitignored; .gitkeep tracked)
+│   ├── mnq_15m_*.yaml                # Public sample configs (use MNQ_15min_2024_2026_sample.csv)
+│   └── local/                        # Personal configs (gitignored)
+├── data/
+│   ├── MNQ_15min_2024_2026_sample.csv # Tracked 2024-2026 MNQ 15m sample (65,820 bars)
+│   └── local/                        # Personal/full OHLCV CSVs (gitignored)
 ├── runs/                             # Experiment outputs (gitignored)
 ├── site/                             # Built MkDocs site output (gitignored)
 ├── docs/                             # 16 English documentation pages (MkDocs Material)
@@ -124,16 +127,16 @@ cargo test --workspace --offline
 
 # 5. CLI usage examples
 .venv/bin/genetrader indicators
-.venv/bin/genetrader inspect data/MNQ_PriceData_60min.csv
-.venv/bin/genetrader run configs/mnq_60m_quick.yaml --seed random
-.venv/bin/genetrader walk-forward configs/mnq_60m_quick.yaml
+.venv/bin/genetrader inspect data/MNQ_15min_2024_2026_sample.csv
+.venv/bin/genetrader run configs/mnq_15m_quick.yaml --seed random
+.venv/bin/genetrader walk-forward configs/mnq_15m_quick.yaml
 .venv/bin/genetrader report runs/<run_dir>
 .venv/bin/genetrader export runs/<run_dir>/best_genome.json -f ninjascript -o MyStrat.cs
 ```
 
-### Data Files (`data/*.csv` are gitignored)
-Expected CME OHLCV CSVs in `data/` (UTF-8 BOM + CRLF):
-`MES_PriceData_5min.csv`, `MES_PriceData_15min.csv`, `MNQ_PriceData_5min.csv`, `MNQ_PriceData_15min.csv`, `MNQ_PriceData_60min.csv`.
+### Data Files (`data/MNQ_15min_2024_2026_sample.csv` tracked; `data/local/` gitignored)
+- Tracked public sample: `data/MNQ_15min_2024_2026_sample.csv` (65,820 bars, 2024–2026) used by all public example configs and Rust/Python tests.
+- Local private datasets under `data/local/`: `MES_PriceData_5min.csv`, `MES_PriceData_15min.csv`, `MNQ_PriceData_5min.csv`, `MNQ_PriceData_15min.csv`, `MNQ_PriceData_60min.csv`.
 
 ---
 
@@ -151,7 +154,7 @@ Expected CME OHLCV CSVs in `data/` (UTF-8 BOM + CRLF):
    - 3-column `make_subplots` charts with horizontal legends (`Long`, `Short`) must align the title on the left (`x=0.01, y=0.96`), set top margin `margin=dict(t=120, b=65)`, and anchor the horizontal legend on the right (`x=1.0, xanchor="right", y=1.15, yanchor="bottom"`) so the legend never covers subplot titles.
    - When switching tabs in `html_builder.py`, trigger `Plotly.Plots.resize(...)` so hidden Plotly divs render at full width.
 5. **PyO3 / `crates/` Compilation Environment:**
-   - Remember offline mode (`cargo test --workspace --offline`) when network access is restricted, and check `test_cli_and_reporting.py` (uses `Mnq 60m` CSV) — keep `data/MNQ_PriceData_60min.csv` available locally for integration tests.
+   - Remember offline mode (`cargo test --workspace --offline`) when network access is restricted; tests run against the tracked `data/MNQ_15min_2024_2026_sample.csv`.
 
 ---
 

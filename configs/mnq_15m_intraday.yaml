@@ -1,0 +1,67 @@
+experiment_name: mnq_15m_intraday
+output_dir: runs
+instrument: MNQ
+
+data:
+  csv_path: data/MNQ_15min_2024_2026_sample.csv
+  train_pct: 0.60
+  val_pct: 0.20
+
+grammar:
+  max_depth: 3
+  max_nodes: 10
+  max_shift: 3
+  allow_exit_rules: false
+  direction: LongShortSymmetric
+  entry_start: "09:30"
+  entry_end: "15:30"
+  eod_flat: "16:00"
+  allowed_days_mask: 31
+  sl_ticks_range: [16, 80]
+  tp_ticks_range: [24, 160]
+  allow_atr_stops: true
+  allow_trailing: true
+  allow_breakeven: true
+
+fitness:
+  mode: nsga2
+  nsga2_objectives:
+    - { metric: calmar, direction: maximize }
+    - { metric: max_drawdown_pct, direction: minimize }
+    - { metric: node_count, direction: minimize }
+  min_trades: 30
+  max_drawdown_pct_limit: 25.0
+
+backtest:
+  initial_capital: 25000.0
+  contracts: 1
+  warmup_bars: 60
+
+evolution:
+  population_size: 50
+  generations: 20
+  crossover_prob: 0.75
+  mutation_prob: 0.30
+  tournament_size: 3
+  elite_count: 4
+  hall_of_fame_size: 10
+  seed: random
+
+walk_forward:
+  enabled: false
+  n_splits: 4
+  train_ratio: 0.70
+  anchored: false
+
+monte_carlo:
+  enabled: true
+  simulations: 500
+  seed: random
+
+sensitivity:
+  enabled: true
+  perturbation_pcts: [-0.2, -0.1, 0.1, 0.2]
+
+top_n_strategies: 5
+export_formats: ["json", "readable", "python", "ninjascript"]
+plotly_include_js: true

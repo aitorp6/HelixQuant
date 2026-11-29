@@ -8,17 +8,15 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_load_sample_configs():
-    cfg_quick = load_run_config(ROOT / "configs" / "mnq_60m_quick.yaml")
+    cfg_quick = load_run_config(ROOT / "configs" / "mnq_15m_quick.yaml")
     inst_mnq = cfg_quick.resolve_instrument(ROOT / "configs" / "instruments.yaml")
     assert inst_mnq.symbol == "MNQ"
     assert inst_mnq.tick_size == 0.25
     assert inst_mnq.point_value == 2.0
 
-    cfg_mes = load_run_config(ROOT / "configs" / "mes_15m_default.yaml")
-    inst_mes = cfg_mes.resolve_instrument(ROOT / "configs" / "instruments.yaml")
-    assert inst_mes.symbol == "MES"
-    assert inst_mes.point_value == 5.0
-    assert cfg_mes.fitness.mode == "nsga2"
+    cfg_intraday = load_run_config(ROOT / "configs" / "mnq_15m_intraday.yaml")
+    assert cfg_intraday.fitness.mode == "nsga2"
+    assert cfg_intraday.grammar.direction == "LongShortSymmetric"
 
 
 def test_invalid_splits_rejected():
@@ -38,7 +36,7 @@ def test_instrument_presets():
 
 
 def test_islands_config_partial_merge():
-    cfg = load_run_config(ROOT / "configs" / "mnq_60m_islands.yaml")
+    cfg = load_run_config(ROOT / "configs" / "mnq_15m_islands.yaml")
     assert cfg.islands.enabled is True
     assert len(cfg.islands.islands) == 3
     rust_dict = cfg.to_rust_evolution_dict(ROOT / "configs" / "instruments.yaml")
@@ -210,6 +208,6 @@ def test_strict_yaml_validation_rejects_typos_and_bad_values(tmp_path: Path):
     with pytest.raises(FileNotFoundError):
         validate_run_config_environment(missing_csv_cfg, check_csv=True, instruments_yaml=ROOT / "configs" / "instruments.yaml")
 
-    ok_cfg = load_run_config(ROOT / "configs" / "mnq_60m_quick.yaml")
+    ok_cfg = load_run_config(ROOT / "configs" / "mnq_15m_quick.yaml")
     meta = validate_run_config_environment(ok_cfg, check_csv=False, instruments_yaml=ROOT / "configs" / "instruments.yaml")
     assert meta["instrument"] == "MNQ"

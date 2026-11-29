@@ -49,9 +49,13 @@ flowchart LR
 ├── pyproject.toml                 # Python package & Maturin build config
 ├── configs/
 │   ├── instruments.yaml           # CME instrument presets (MES, MNQ, ES, NQ)
-│   ├── mnq_60m_quick.yaml         # Fast MNQ 60-min starter config
-│   ├── mes_15m_default.yaml       # MES 15-min NSGA-II config
-│   └── mnq_5m_intraday.yaml       # MNQ 5-min RTH intraday config
+│   ├── mnq_15m_quick.yaml         # Fast MNQ 15-min starter config (uses included sample CSV)
+│   ├── mnq_15m_islands.yaml       # Heterogeneous 3-island symmetric search
+│   ├── mnq_15m_intraday.yaml      # MNQ 15-min RTH intraday NSGA-II config
+│   └── local/                     # Gitignored personal configs
+├── data/
+│   ├── MNQ_15min_2024_2026_sample.csv  # Included 2024-2026 MNQ 15m sample (65,820 bars)
+│   └── local/                     # Gitignored personal/full OHLCV CSVs
 ├── crates/
 │   ├── genetic_core/              # Pure Rust core library (17 unit/integration tests)
 │   │   └── src/
@@ -133,18 +137,18 @@ You can also define a custom inline `instrument` block directly in any experimen
 # List all 32 registered Rust indicators and their semantic domains
 genetrader indicators
 
-# Inspect a CSV dataset using the Rust parser
-genetrader inspect data/MNQ_PriceData_60min.csv
+# Inspect the included sample CSV dataset using the Rust parser
+genetrader inspect data/MNQ_15min_2024_2026_sample.csv
 ```
 
 ### 2. Run a full genetic evolution experiment
 
 ```bash
-genetrader run configs/mnq_60m_quick.yaml
+genetrader run configs/mnq_15m_quick.yaml
 
 # Override evolution seed from CLI with a fresh random seed or fixed integer
-genetrader run configs/mnq_60m_quick.yaml --seed random
-genetrader run configs/mnq_60m_quick.yaml --seed 12345
+genetrader run configs/mnq_15m_quick.yaml --seed random
+genetrader run configs/mnq_15m_quick.yaml --seed 12345
 ```
 
 This runs:
@@ -165,8 +169,8 @@ This runs:
 ### 3. Run Walk-Forward Analysis
 
 ```bash
-genetrader walk-forward configs/mnq_60m_quick.yaml
-genetrader walk-forward configs/mnq_60m_quick.yaml --seed random
+genetrader walk-forward configs/mnq_15m_quick.yaml
+genetrader walk-forward configs/mnq_15m_quick.yaml --seed random
 ```
 
 Evolves across rolling or anchored folds, computes Walk-Forward Efficiency (`WFE`), stitches the out-of-sample equity curve, runs Monte Carlo on combined OOS trades, and builds `report.html`.
@@ -175,7 +179,7 @@ Evolves across rolling or anchored folds, computes Walk-Forward Efficiency (`WFE
 
 ```bash
 # Re-run a saved genome on any CSV dataset
-genetrader backtest runs/<run_dir>/best_genome.json --csv data/MES_PriceData_15min.csv --instrument MES
+genetrader backtest runs/<run_dir>/best_genome.json --csv data/MNQ_15min_2024_2026_sample.csv --instrument MNQ
 
 # Regenerate the HTML report from saved payload
 genetrader report runs/<run_dir>
@@ -192,20 +196,21 @@ genetrader export runs/<run_dir>/best_genome.json -f readable -o my_strategy.md
 
 Experiments and Walk-Forward runs are driven by a single YAML file validated via Pydantic v2 (`python/genetrader/config.py`). Ready-to-use templates are included in `configs/`:
 
-- [`configs/mnq_60m_quick.yaml`](configs/mnq_60m_quick.yaml) — Fast scalar GA starter on `MNQ` 60-min bars
-- [`configs/mnq_60m_islands.yaml`](configs/mnq_60m_islands.yaml) — Heterogeneous 3-island search (`trend`, `mean_reversion`, `volatility_breakout`) with cross-island migration
-- [`configs/mes_15m_default.yaml`](configs/mes_15m_default.yaml) — Multi-objective NSGA-II search on `MES` 15-min bars
-- [`configs/mnq_5m_intraday.yaml`](configs/mnq_5m_intraday.yaml) — Intraday RTH search on `MNQ` 5-min bars
+- [`configs/mnq_15m_quick.yaml`](configs/mnq_15m_quick.yaml) — Fast scalar GA starter on the included `MNQ` 15-min sample (2024–2026)
+- [`configs/mnq_15m_islands.yaml`](configs/mnq_15m_islands.yaml) — Heterogeneous 3-island `LongShortSymmetric` search (`trend`, `mean_reversion`, `breakout`) with cross-island migration
+- [`configs/mnq_15m_intraday.yaml`](configs/mnq_15m_intraday.yaml) — Intraday RTH NSGA-II search on `MNQ` 15-min sample
+
+*(Place your private CSVs in `data/local/` and personal configs in `configs/local/` — both directories are gitignored).*
 
 ### Full Annotated Example
 
 ```yaml
-experiment_name: mes_15m_example
+experiment_name: mnq_15m_example
 output_dir: runs
 
 # Either a preset name from configs/instruments.yaml ("MES", "MNQ", "ES", "NQ")
 # or an inline dictionary with custom specs:
-instrument: MES
+instrument: MNQ
 # instrument:
 #   symbol: MYM
 #   tick_size: 1.0
@@ -214,7 +219,7 @@ instrument: MES
 #   slippage_ticks: 1
 
 data:
-  csv_path: data/MES_PriceData_15min.csv
+  csv_path: data/MNQ_15min_2024_2026_sample.csv
   symbol: null           # Optional override; inferred from filename if omitted
   train_pct: 0.60        # Chronological In-Sample fraction (0 < train_pct)
   val_pct: 0.20          # Validation fraction; 0.0 skips validation (train_pct + val_pct < 1.0)

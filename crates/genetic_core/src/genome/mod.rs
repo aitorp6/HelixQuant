@@ -19,7 +19,7 @@ mod tests {
     #[test]
     fn test_random_genomes_type_safety_serialization_and_eval() {
         let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let md = load_csv(root.join("data/MNQ_PriceData_60min.csv"), None).unwrap();
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None).unwrap();
         let registry = IndicatorRegistry::with_builtins();
         let cache = IndicatorCache::new();
         let grammar = GrammarConfig::default();
