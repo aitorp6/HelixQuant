@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 import pandas as pd
+import pytest
 
 from genetrader import engine
 from genetrader.exporters import export_strategy
@@ -161,3 +162,136 @@ def test_symmetric_direction_exporters_and_parity():
     assert py_res["total_trades"] == rust_res["metrics"]["total_trades"]
     assert py_res["total_trades"] > 5
     assert abs(py_res["net_profit"] - rust_res["metrics"]["net_profit"]) < 1e-4
+
+
+def _assert_rust_python_parity(genome: dict, start_idx: int = 0, end_idx: int = 4500) -> None:
+    csv_path = ROOT / "data" / "MNQ_PriceData_60min.csv"
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    inst = {
+        "symbol": "MNQ",
+        "tick_size": 0.25,
+        "point_value": 2.0,
+        "commission_per_side": 0.62,
+        "slippage_ticks": 1,
+    }
+    bt_cfg = {
+        "instrument": inst,
+        "initial_capital": 25000.0,
+        "contracts": 1,
+        "warmup_bars": 60,
+        "record_trades": True,
+        "record_equity": False,
+    }
+    rust_res = engine.run_backtest(str(csv_path), genome, bt_cfg, start_idx=start_idx, end_idx=end_idx)
+    py_code, _ = export_strategy(
+        "python",
+        genome,
+        {"instrument": inst, "contracts": 1, "initial_capital": 25000.0, "warmup_bars": 60},
+    )
+    ns: dict = {}
+    exec(py_code, ns)
+    py_res = ns["run_strategy"](df, start_idx, end_idx)
+
+    assert py_res["total_trades"] == rust_res["metrics"]["total_trades"]
+    assert py_res["total_trades"] > 5
+    assert abs(py_res["net_profit"] - rust_res["metrics"]["net_profit"]) < 1e-4
+    assert len(py_res["trades"]) == len(rust_res["trades"])
+    for pt, rt in zip(py_res["trades"], rust_res["trades"]):
+        assert pt["side"] == rt["side"]
+        assert pt["entry_bar"] == rt["entry_bar"]
+        assert pt["exit_bar"] == rt["exit_bar"]
+        assert pt["exit_reason"] == rt["exit_reason"]
+        assert abs(pt["entry_price"] - rt["entry_price"]) < 1e-4
+        assert abs(pt["exit_price"] - rt["exit_price"]) < 1e-4
+        assert abs(pt["net_pnl"] - rt["net_pnl"]) < 1e-4
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [
+        "short_only_atr",
+        "exit_rules_and_max_bars",
+        "breakeven_and_trailing_atr",
+        "overnight_and_days_mask",
+    ],
+)
+def test_expanded_rust_vs_python_parity_variants(variant: str):
+    g = _sample_genome()
+    if variant == "short_only_atr":
+        g["direction"] = "ShortOnly"
+        g["entry_long"] = None
+        g["risk"] = {
+            "stop_loss": {"AtrMultiple": {"period": 14, "mult": 1.5}},
+            "take_profit": {"Ticks": 48},
+            "trailing_stop": "None",
+            "breakeven_trigger": "None",
+            "max_bars_in_trade": None,
+        }
+    elif variant == "exit_rules_and_max_bars":
+        g["exit_long"] = {
+            "Cmp": {
+                "left": {"indicator": "RSI", "params": [14.0], "shift": 0},
+                "op": "Gt",
+                "right": {"Const": 60.0},
+            }
+        }
+        g["exit_short"] = {
+            "Cmp": {
+                "left": {"indicator": "RSI", "params": [14.0], "shift": 0},
+                "op": "Lt",
+                "right": {"Const": 40.0},
+            }
+        }
+        g["risk"] = {
+            "stop_loss": {"Ticks": 80},
+            "take_profit": {"Ticks": 120},
+            "trailing_stop": "None",
+            "breakeven_trigger": "None",
+            "max_bars_in_trade": 12,
+        }
+    elif variant == "breakeven_and_trailing_atr":
+        g["risk"] = {
+            "stop_loss": {"Ticks": 40},
+            "take_profit": "None",
+            "trailing_stop": {"AtrMultiple": {"period": 14, "mult": 2.0}},
+            "breakeven_trigger": {"Ticks": 12},
+            "max_bars_in_trade": None,
+        }
+    elif variant == "overnight_and_days_mask":
+        g["session"] = {
+            "entry_start_min": 1080,  # 18:00
+            "entry_end_min": 570,     # 09:30 (overnight wrap)
+            "eod_flat_min": None,
+            "allowed_days_mask": 31,  # Mon-Fri
+        }
+
+    _assert_rust_python_parity(g)
+
+
+def test_ninjascript_covers_short_only_exit_rules_and_overnight():
+    g = _sample_genome()
+    g["direction"] = "ShortOnly"
+    g["entry_long"] = None
+    g["exit_short"] = {
+        "Cmp": {
+            "left": {"indicator": "RSI", "params": [14.0], "shift": 0},
+            "op": "Lt",
+            "right": {"Const": 40.0},
+        }
+    }
+    g["risk"]["trailing_stop"] = {"Ticks": 24}
+    g["session"] = {
+        "entry_start_min": 1080,
+        "entry_end_min": 570,
+        "eod_flat_min": None,
+        "allowed_days_mask": 31,
+    }
+    cs_code, _ = export_strategy("ninjascript", g, {"strategy_name": "ShortOvernight"})
+    assert "bool longSig = false;" in cs_code
+    assert "EnterShort(" in cs_code
+    assert "ExitShort(" in cs_code
+    assert "SetTrailStop(CalculationMode.Ticks, 24);" in cs_code
+    assert "EntryStartTime = 180000;" in cs_code
+    assert "EntryEndTime = 93000;" in cs_code
+    assert "EodFlatTime = 235959;" in cs_code
+    assert cs_code.count("{") == cs_code.count("}")

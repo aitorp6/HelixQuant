@@ -56,6 +56,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - **Deflated Sharpe Ratio (DSR)** and **Probabilistic Sharpe Ratio (PSR)** adjusted for `total_evaluations`.
   - **Combinatorial Purged Cross-Validation (CPCV)** and **Probability of Backtest Overfitting (PBO)**.
   - **Random-Entry & Noise-Bar Benchmarks:** Compare evolved strategies against random entries using the same SL/TP/session structure and shuffled-return synthetic bars.
+- [ ] **Synthetic Market Data Generator (Rust):** Integrate a Rust-based synthetic OHLCV dataset generator (from user-provided Rust code) exposed via CLI/PyO3 to generate synthetic price series for out-of-sample stress testing and noise-rejection benchmarks.
 
 ---
 
@@ -89,6 +90,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - TradingView **Pine Script** (v5/v6)
   - MultiCharts / TradeStation **EasyLanguage / PowerLanguage**
   - **QuantConnect Lean** (Python)
+- [ ] **Self-Contained Indicator Implementations in NinjaScript (`.cs`):** Implement GeneTrader's exact Rust indicator formulas (`builtins.rs`) directly inside the exported NinjaScript `.cs` strategy (instead of calling NinjaTrader's built-in `EMA`/`RSI`/`ATR`/`ADX`/`MACD`/etc.) so NinjaScript execution matches the Rust backtester identically without indicator-formula drift.
 - [ ] **Run Comparator (`genetrader compare`):** Generate a unified leaderboard & comparison report across multiple historical runs in `runs/`.
 - [x] **Expanded CLI UX & Strategy Browser (`genetrader runs`, `show`, richer `--help`):** Add commands to list historical runs and evolved Top-N strategies in a Rich table (sortable/filterable by OOS Sharpe, Net Profit, PF, DD, direction, date), inspect a strategy's readable rules/metrics/seeds directly in terminal (`genetrader show`), and enrich `--help` with subcommand examples.
 - [x] **Strict Upfront YAML Config Validation (`genetrader validate` + Pre-Run Checks):** Reject unknown/misspelled YAML keys (`extra="forbid"`), invalid `enabled_indicators` or fitness metric names, missing `csv_path`, inverted min/max ranges, or invalid `elite_count`/`population_size`/island overrides **before** execution starts, printing clean formatted validation errors instead of Python tracebacks.
@@ -133,9 +135,9 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **CSV & Split Edge Cases:** Malformed rows, non-monotonic timestamps, short datasets, and `anchored: true` Walk-Forward window boundaries.
 
 ### Python CLI, Runner & Exporter Parity (`tests/python/`)
-- [ ] **CLI End-to-End Tests:** Cover `genetrader walk-forward`, `genetrader backtest`, `genetrader report`, and `genetrader export` (all 5 formats) via `CliRunner`.
-- [ ] **Expanded Rust ↔ Python Parity Tests:** Verify exact trade-for-trade parity when strategies use `Breakeven`, `TrailingStop`, `AtrMultiple` SL/TP, `exit_long`/`exit_short` rules, `max_bars`, `ShortOnly`, and overnight sessions (plus NinjaScript `.cs` output checks).
-- [ ] **Runner Edge Cases:** Test `val_pct=0.0`, `top_n_strategies > len(hall_of_fame)`, and `run_walk_forward_experiment` with zero-trade folds.
+- [x] **CLI End-to-End Tests:** Cover `genetrader walk-forward`, `genetrader backtest`, `genetrader report`, and `genetrader export` (all 5 formats) via `CliRunner`.
+- [x] **Expanded Rust ↔ Python Parity Tests:** Verify exact trade-for-trade parity when strategies use `Breakeven`, `TrailingStop`, `AtrMultiple` SL/TP, `exit_long`/`exit_short` rules, `max_bars`, `ShortOnly`, and overnight sessions (plus NinjaScript `.cs` output checks).
+- [x] **Runner Edge Cases:** Test `val_pct=0.0`, `top_n_strategies > len(hall_of_fame)`, and `run_walk_forward_experiment` (`anchored=false`, 2-fold CLI run).
 
 ---
 

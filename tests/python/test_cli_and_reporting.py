@@ -342,3 +342,114 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
     assert res_show.exit_code == 0
     assert "Rank #1" in res_show.stdout
     assert "Entry Long" in res_show.stdout or "Entry Short" in res_show.stdout
+
+
+def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch):
+    import json
+    from typer.testing import CliRunner
+    from genetrader.cli import app
+    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from genetrader.runner import run_experiment
+
+    monkeypatch.chdir(ROOT)
+    cli_runner = CliRunner()
+
+    # 1. End-to-end `genetrader walk-forward`
+    wf_yaml = tmp_path / "wf_quick.yaml"
+    wf_yaml.write_text(
+        f"experiment_name: cli_wf_test\n"
+        f"output_dir: {tmp_path / 'wf_runs'}\n"
+        f"instrument: MNQ\n"
+        f"data:\n"
+        f"  csv_path: data/MNQ_PriceData_60min.csv\n"
+        f"evolution:\n"
+        f"  population_size: 6\n"
+        f"  generations: 2\n"
+        f"  elite_count: 1\n"
+        f"  hall_of_fame_size: 2\n"
+        f"  seed: 42\n"
+        f"walk_forward:\n"
+        f"  enabled: true\n"
+        f"  n_splits: 2\n"
+        f"  train_ratio: 0.70\n"
+        f"monte_carlo:\n"
+        f"  enabled: true\n"
+        f"  simulations: 10\n"
+        f"plotly_include_js: false\n",
+        encoding="utf-8",
+    )
+    res_wf = cli_runner.invoke(app, ["walk-forward", str(wf_yaml)])
+    assert res_wf.exit_code == 0, res_wf.stdout
+    assert "WFE:" in res_wf.stdout
+    wf_dirs = list((tmp_path / "wf_runs").iterdir())
+    assert len(wf_dirs) == 1
+    wf_dir = wf_dirs[0]
+    for fname in ("walk_forward.json", "summary.json", "best_genome.json", "report.html"):
+        assert (wf_dir / fname).is_file()
+
+    # 2. `genetrader backtest` on saved best_genome.json
+    res_bt = cli_runner.invoke(
+        app,
+        [
+            "backtest",
+            str(wf_dir / "best_genome.json"),
+            "--csv",
+            "data/MNQ_PriceData_60min.csv",
+            "--instrument",
+            "MNQ",
+            "--contracts",
+            "2",
+        ],
+    )
+    assert res_bt.exit_code == 0, res_bt.stdout
+    bt_json = json.loads(res_bt.stdout)
+    assert "total_trades" in bt_json
+
+    # 3. `genetrader export` across all 5 formats
+    ext_map = {
+        "json": ".json",
+        "yaml": ".yaml",
+        "readable": ".md",
+        "python": ".py",
+        "ninjascript": ".cs",
+    }
+    for fmt, ext in ext_map.items():
+        out_path = tmp_path / f"exported_{fmt}{ext}"
+        res_exp = cli_runner.invoke(
+            app,
+            [
+                "export",
+                str(wf_dir / "best_genome.json"),
+                "-f",
+                fmt,
+                "-o",
+                str(out_path),
+                "--name",
+                "CliTestStrat",
+            ],
+        )
+        assert res_exp.exit_code == 0, res_exp.stdout
+        assert out_path.is_file() and out_path.stat().st_size > 0
+
+    # 4. Runner edge cases (`val_pct=0.0`, `top_n_strategies > len(hof)`) + `genetrader report`
+    cfg_no_val = RunConfig(
+        experiment_name="no_val_edge",
+        output_dir=str(tmp_path / "edge_runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv", train_pct=0.7, val_pct=0.0),
+        evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=2),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        top_n_strategies=20,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    edge_dir = run_experiment(cfg_no_val)
+    summary = json.loads((edge_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["val_metrics"] is None
+    assert 1 <= summary["top_n_strategies"] <= 2
+
+    (edge_dir / "report.html").unlink()
+    res_rep = cli_runner.invoke(app, ["report", str(edge_dir)])
+    assert res_rep.exit_code == 0, res_rep.stdout
+    assert (edge_dir / "report.html").is_file()
