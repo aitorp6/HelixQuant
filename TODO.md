@@ -88,6 +88,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - MultiCharts / TradeStation **EasyLanguage / PowerLanguage**
   - **QuantConnect Lean** (Python)
 - [ ] **Run Comparator (`genetrader compare`):** Generate a unified leaderboard & comparison report across multiple historical runs in `runs/`.
+- [ ] **MCP Server for AI Agents:** Expose GeneTrader over Model Context Protocol (`FastMCP`) with typed tools (`list_indicators`, `inspect_csv`, `run_backtest`, async `start_evolution` / `get_run_status`, `list_runs`, `export_strategy`), path/resource guardrails, and compact JSON outputs for autonomous strategy research.
 
 ---
 
@@ -105,6 +106,30 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **SQLite / DuckDB Strategy Registry:** Persistent catalog of evolved strategies across all runs with tags, notes, and lifecycle states (`candidate`, `incubating`, `paper`, `live`, `retired`).
 - [ ] **Live / Paper vs. Backtest Drift Monitor:** Import NinjaTrader 8 / broker execution logs and compare actual fills, slippage, and PnL against theoretical GeneTrader backtest execution over the same dates.
 - [ ] **Overnight Batch Runner & Notifications (`genetrader batch`):** Queue multiple configs or random seeds sequentially overnight and send completion summaries via Telegram, Discord, or Webhook.
+
+---
+
+## Testing & Quality Assurance
+
+### Backtest Engine & Metrics (`crates/genetic_core/src/backtest/`)
+- [ ] **Breakeven & Trailing Stop Tests:** Verify exact trigger thresholds, offset handling, monotonic trailing ratcheting (never moves backward), and `j + 1` next-bar activation for both Long and Short.
+- [ ] **ATR Stops, Time Stops & Signal Exits:** Test `StopSpec::AtrMultiple` tick-rounding, `max_bars` forced exit, and `exit_long` / `exit_short` queuing on bar `i` close with `Open[i + 1]` fill + slippage.
+- [ ] **Short-Side, Gap & Session Edge Cases:** Explicit Short gap-stop (`Open >= SL`), Short conservative tie-break (SL before TP), `contracts > 1` scaling, overnight windows (`entry_start_min > entry_end_min`), `allowed_days_mask` day filtering, and open-at-end-of-data MTM behavior.
+- [ ] **Metrics Edge Cases (`metrics.rs`):** Verify 0 trades, 1 trade, all-win / all-loss runs, and zero-variance daily equity (Sharpe, Sortino, Calmar, Profit Factor, Equity $R^2$ without NaN/Inf).
+
+### Genetic Engine & AST Operators (`crates/genetic_core/src/evolution/`, `genome/`)
+- [ ] **Operator Invariant Fuzz/Property Tests:** Run 1,000+ crossover and mutation cycles verifying `max_depth`, `max_nodes`, `max_shift`, domain type-safety, `enabled_indicators` whitelist, and `sl_ticks_range` / `tp_ticks_range` / `allow_*` bounds are never violated.
+- [ ] **Elitism, HoF & Penalty Tests:** Assert elites never regress in scalar mode (even with Fresh Blood / Stagnation active), HoF retains the all-time best without duplicate `structural_hash`es, and `min_trades` / `max_drawdown_pct_limit` / `parsimony_coeff` penalties behave deterministically.
+- [ ] **Island Model Coverage:** Test `clone` migration mode, `star` / `all_to_all` topologies, and per-island `stagnation_generations` + `grammar`/`fitness` override isolation.
+
+### Indicators & Data Loader (`crates/genetic_core/src/indicators/`, `data/`)
+- [ ] **Full 32-Indicator Reference & No-Lookahead Tests:** Add numerical reference tests for remaining indicators (`StochK`/`StochD`, `CCI`, `ROC`, `Donchian*`, `Keltner*`, `BBWidth`, `ATRSMA`, `VolumeSMA`, `BarRange`) and verify appending/mutating future bars `> i` never alters values at bar `i`.
+- [ ] **CSV & Split Edge Cases:** Malformed rows, non-monotonic timestamps, short datasets, and `anchored: true` Walk-Forward window boundaries.
+
+### Python CLI, Runner & Exporter Parity (`tests/python/`)
+- [ ] **CLI End-to-End Tests:** Cover `genetrader walk-forward`, `genetrader backtest`, `genetrader report`, and `genetrader export` (all 5 formats) via `CliRunner`.
+- [ ] **Expanded Rust ↔ Python Parity Tests:** Verify exact trade-for-trade parity when strategies use `Breakeven`, `TrailingStop`, `AtrMultiple` SL/TP, `exit_long`/`exit_short` rules, `max_bars`, `ShortOnly`, and overnight sessions (plus NinjaScript `.cs` output checks).
+- [ ] **Runner Edge Cases:** Test `val_pct=0.0`, `top_n_strategies > len(hall_of_fame)`, and `run_walk_forward_experiment` with zero-trade folds.
 
 ---
 
