@@ -57,6 +57,7 @@ nav:
       - Quickstart: getting-started/quickstart.md
       - Data Format & Instruments: getting-started/data-format.md
   - User Guide:
+      - Theory & Concepts: guide/theory.md
       - YAML Configuration: guide/configuration.md
       - CLI Reference: guide/cli.md
       - Heterogeneous Island Model: guide/islands.md
