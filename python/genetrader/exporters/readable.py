@@ -107,14 +107,14 @@ class ReadableMarkdownExporter(BaseExporter):
         risk = genome.get("risk", {})
         sess = genome.get("session", {})
         lines = [
-            f"# Estrategia GeneTrader ({genome.get('direction', 'LongShort')})",
+            f"# GeneTrader Strategy ({genome.get('direction', 'LongShort')})",
             "",
             f"- **Schema:** `{genome.get('schema_version', '1.0')}`",
-            f"- **Dirección:** `{genome.get('direction', 'LongShort')}`",
-            f"- **Ventana de entrada:** `{_fmt_hhmm(sess.get('entry_start_min', 0))}` - `{_fmt_hhmm(sess.get('entry_end_min', 1439))}`",
-            f"- **Cierre intradía (EOD flat):** `{_fmt_hhmm(sess['eod_flat_min']) if sess.get('eod_flat_min') is not None else 'Desactivado'}`",
+            f"- **Direction:** `{genome.get('direction', 'LongShort')}`",
+            f"- **Entry window:** `{_fmt_hhmm(sess.get('entry_start_min', 0))}` - `{_fmt_hhmm(sess.get('entry_end_min', 1439))}`",
+            f"- **Intraday close (EOD flat):** `{_fmt_hhmm(sess['eod_flat_min']) if sess.get('eod_flat_min') is not None else 'Disabled'}`",
             "",
-            "## Reglas de Entrada / Salida",
+            "## Entry / Exit Rules",
             "",
             "### Entry Long",
             "```text",
@@ -133,7 +133,7 @@ class ReadableMarkdownExporter(BaseExporter):
 
         lines += [
             "",
-            "## Gestión de Riesgo",
+            "## Risk Management",
             "",
             f"- **Stop Loss:** {format_stop_spec(risk.get('stop_loss'))}",
             f"- **Take Profit:** {format_stop_spec(risk.get('take_profit'))}",
@@ -146,9 +146,9 @@ class ReadableMarkdownExporter(BaseExporter):
             m = metadata["metrics"]
             lines += [
                 "",
-                "## Métricas",
+                "## Metrics",
                 "",
-                "| Métrica | Valor |",
+                "| Metric | Value |",
                 "|---|---:|",
                 f"| Net Profit ($) | {m.get('net_profit', 0):.2f} |",
                 f"| Sharpe | {m.get('sharpe', 0):.3f} |",

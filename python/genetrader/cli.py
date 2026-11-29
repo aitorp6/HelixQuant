@@ -24,8 +24,8 @@ from genetrader.runner import run_experiment, run_walk_forward_experiment
 
 app = typer.Typer(
     help=(
-        "GeneTrader: Generador Genético de Estrategias (Rust + Python).\n\n"
-        "Ejemplos rápidos:\n"
+        "GeneTrader: Genetic Strategy Generator (Rust + Python).\n\n"
+        "Quick examples:\n"
         "  genetrader validate configs/mnq_60m_quick.yaml\n"
         "  genetrader run configs/mnq_60m_quick.yaml --seed random\n"
         "  genetrader runs --sort sharpe\n"
@@ -55,7 +55,7 @@ def _load_and_validate_or_exit(config: Path, *, check_csv: bool = True) -> tuple
         console.print(
             Panel(
                 "\n".join(lines),
-                title=f"[red]Error de validación en {config}[/red]",
+                title=f"[red]Validation error in {config}[/red]",
                 border_style="red",
             )
         )
@@ -64,7 +64,7 @@ def _load_and_validate_or_exit(config: Path, *, check_csv: bool = True) -> tuple
         console.print(
             Panel(
                 str(exc),
-                title=f"[red]Error en configuración ({config})[/red]",
+                title=f"[red]Configuration error ({config})[/red]",
                 border_style="red",
             )
         )
@@ -85,12 +85,12 @@ def _apply_seed_override(cfg: RunConfig, seed: str | None) -> RunConfig:
 
 @app.command()
 def indicators() -> None:
-    """Lista los indicadores registrados disponibles en el motor Rust."""
+    """List registered indicators available in the Rust engine."""
     inds = engine.list_indicators()
-    table = Table(title=f"Indicadores Registrados ({len(inds)})")
-    table.add_column("Nombre", style="cyan", no_wrap=True)
-    table.add_column("Dominio", style="magenta")
-    table.add_column("Parámetros")
+    table = Table(title=f"Registered Indicators ({len(inds)})")
+    table.add_column("Name", style="cyan", no_wrap=True)
+    table.add_column("Domain", style="magenta")
+    table.add_column("Parameters")
     table.add_column("Warmup")
     for ind in inds:
         table.add_row(
@@ -104,27 +104,27 @@ def indicators() -> None:
 
 @app.command()
 def inspect(
-    csv_path: Path = typer.Argument(..., help="Ruta al archivo CSV OHLCV"),
-    symbol: str | None = typer.Option(None, help="Sobreescribir símbolo"),
+    csv_path: Path = typer.Argument(..., help="Path to OHLCV CSV file"),
+    symbol: str | None = typer.Option(None, help="Override inferred symbol"),
 ) -> None:
-    """Inspecciona un archivo CSV de precios usando el parser Rust."""
+    """Inspect a price CSV file using the Rust parser."""
     info = engine.inspect_csv(str(csv_path), symbol)
     console.print_json(data=info)
 
 
 @app.command()
 def validate(
-    config: Path = typer.Argument(..., help="Ruta al YAML de configuración"),
+    config: Path = typer.Argument(..., help="Path to YAML configuration file"),
     skip_csv: bool = typer.Option(
         False,
         "--skip-csv",
-        help="Omitir lectura/parseo completo del CSV (solo valida esquema e indicadores).",
+        help="Skip full CSV reading/parsing (validate schema and indicators only).",
     ),
 ) -> None:
-    """Valida el YAML, claves, rangos, indicadores, islas y dataset antes de ejecutar."""
+    """Validate YAML keys, ranges, indicators, islands, and dataset upfront."""
     cfg, meta = _load_and_validate_or_exit(config, check_csv=not skip_csv)
     csv_info = meta.get("csv_info")
-    bars_str = f"{csv_info['bars']:,} barras" if csv_info else "omitido (--skip-csv)"
+    bars_str = f"{csv_info['bars']:,} bars" if csv_info else "skipped (--skip-csv)"
     session_str = (
         f"{_format_minutes_hhmm(cfg.grammar.entry_start_min)}–"
         f"{_format_minutes_hhmm(cfg.grammar.entry_end_min)} "
@@ -132,11 +132,11 @@ def validate(
     )
     console.print(
         Panel(
-            f"[green]Configuración válida[/green]\n"
-            f"Experimento: [bold]{cfg.experiment_name}[/bold] | Instrumento: [cyan]{meta['instrument']}[/cyan]\n"
+            f"[green]Configuration valid[/green]\n"
+            f"Experiment: [bold]{cfg.experiment_name}[/bold] | Instrument: [cyan]{meta['instrument']}[/cyan]\n"
             f"Dataset: {cfg.data.csv_path} ({bars_str})\n"
-            f"Dirección: {cfg.grammar.direction} | Sesión: {session_str} | Islas: {meta['islands']}",
-            title="Validación OK",
+            f"Direction: {cfg.grammar.direction} | Session: {session_str} | Islands: {meta['islands']}",
+            title="Validation OK",
             border_style="green",
         )
     )
@@ -144,18 +144,18 @@ def validate(
 
 @app.command()
 def runs(
-    runs_dir: Path = typer.Option(Path("runs"), "--dir", "-d", help="Directorio base de experimentos"),
-    limit: int = typer.Option(20, "--limit", "-n", help="Máximo de experimentos a mostrar"),
+    runs_dir: Path = typer.Option(Path("runs"), "--dir", "-d", help="Base experiments directory"),
+    limit: int = typer.Option(20, "--limit", "-n", help="Maximum experiments to display"),
     sort: str = typer.Option(
         "date",
         "--sort",
         "-s",
-        help="Ordenar por: date, sharpe, net_profit, calmar, pf",
+        help="Sort by: date, sharpe, net_profit, calmar, pf",
     ),
 ) -> None:
-    """Lista los experimentos guardados y sus métricas OOS principales."""
+    """List saved experiments and their headline OOS metrics."""
     if not runs_dir.exists():
-        console.print(f"[yellow]No existe el directorio {runs_dir}.[/yellow]")
+        console.print(f"[yellow]Directory {runs_dir} does not exist.[/yellow]")
         return
 
     rows: list[dict] = []
@@ -185,7 +185,7 @@ def runs(
         )
 
     if not rows:
-        console.print(f"[yellow]No hay experimentos completados en {runs_dir}.[/yellow]")
+        console.print(f"[yellow]No completed experiments found in {runs_dir}.[/yellow]")
         return
 
     sort_key = sort.strip().lower()
@@ -198,14 +198,14 @@ def runs(
     }
     if sort_key not in key_map:
         raise typer.BadParameter(
-            f"Valor inválido '{sort}'. Usa: {', '.join(key_map)}",
+            f"Invalid value '{sort}'. Use: {', '.join(key_map)}",
             param_hint="--sort",
         )
     rows.sort(key=key_map[sort_key], reverse=True)
     rows = rows[: max(1, limit)]
 
-    table = Table(title=f"Experimentos en {runs_dir} (orden: {sort_key})")
-    table.add_column("Carpeta", style="cyan", no_wrap=True)
+    table = Table(title=f"Experiments in {runs_dir} (sort: {sort_key})")
+    table.add_column("Folder", style="cyan", no_wrap=True)
     table.add_column("Inst.", style="magenta")
     table.add_column("Top", justify="right")
     table.add_column("OOS Net ($)", justify="right")
@@ -233,13 +233,13 @@ def runs(
 
 @app.command()
 def show(
-    run_dir: Path = typer.Argument(..., help="Carpeta del experimento (p. ej. runs/20261128_...)"),
-    rank: int = typer.Option(1, "--rank", "-r", min=1, help="Ranking de estrategia a mostrar (1..N)"),
+    run_dir: Path = typer.Argument(..., help="Experiment directory (e.g. runs/20261128_...)"),
+    rank: int = typer.Option(1, "--rank", "-r", min=1, help="Strategy rank to display (1..N)"),
 ) -> None:
-    """Muestra métricas, semillas y reglas legibles de una estrategia guardada."""
+    """Show metrics, seeds, and human-readable rules of a saved strategy."""
     summary_file = run_dir / "summary.json"
     if not summary_file.is_file():
-        console.print(f"[red]No se encontró summary.json en {run_dir}[/red]")
+        console.print(f"[red]summary.json not found in {run_dir}[/red]")
         raise typer.Exit(code=1)
 
     summary = json.loads(summary_file.read_text(encoding="utf-8"))
@@ -255,11 +255,11 @@ def show(
             "test_metrics": summary.get("test_metrics") or summary.get("wf_oos_metrics"),
         }
     else:
-        console.print(f"[red]No se encontró la estrategia Rank #{rank} en {run_dir}[/red]")
+        console.print(f"[red]Strategy Rank #{rank} not found in {run_dir}[/red]")
         raise typer.Exit(code=1)
 
     table = Table(title=f"{summary.get('experiment_name', run_dir.name)} — Rank #{rank}")
-    table.add_column("Bloque", style="cyan")
+    table.add_column("Split", style="cyan")
     table.add_column("Net ($)", justify="right")
     table.add_column("Sharpe", justify="right")
     table.add_column("Calmar", justify="right")
@@ -282,7 +282,7 @@ def show(
         )
     console.print(table)
     console.print(
-        f"[cyan]Semillas:[/cyan] evolution={summary.get('evolution_seed', '-')} | "
+        f"[cyan]Seeds:[/cyan] evolution={summary.get('evolution_seed', '-')} | "
         f"monte_carlo={summary.get('monte_carlo_seed', '-')}"
     )
 
@@ -291,23 +291,23 @@ def show(
         genome,
         {"strategy_name": f"{summary.get('experiment_name', 'Strategy')}_Rank_{rank}"},
     )
-    console.print(Panel(readable, title=f"Reglas Rank #{rank}", border_style="blue"))
+    console.print(Panel(readable, title=f"Rules Rank #{rank}", border_style="blue"))
 
 
 @app.command()
 def run(
-    config: Path = typer.Argument(..., help="Ruta al YAML de configuración"),
+    config: Path = typer.Argument(..., help="Path to YAML configuration file"),
     seed: str | None = typer.Option(
         None,
         "--seed",
-        help="Sobreescribe evolution.seed (entero o 'random').",
+        help="Override evolution.seed (integer or 'random').",
     ),
 ) -> None:
-    """Ejecuta evolución genética + validación OOS/MonteCarlo/Sensibilidad + reporte HTML."""
+    """Run genetic evolution + OOS/Monte Carlo/Sensitivity validation + HTML report."""
     raw_cfg, _ = _load_and_validate_or_exit(config)
     cfg = _apply_seed_override(raw_cfg, seed)
     console.print(
-        f"[cyan]Semillas:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
+        f"[cyan]Seeds:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
     )
     with Progress(
         SpinnerColumn(),
@@ -316,7 +316,7 @@ def run(
         TextColumn("{task.completed}/{task.total}"),
         console=console,
     ) as progress:
-        task_id = progress.add_task(f"Evolucionando {cfg.experiment_name}...", total=cfg.evolution.generations)
+        task_id = progress.add_task(f"Evolving {cfg.experiment_name}...", total=cfg.evolution.generations)
 
         def _on_gen(stats: dict) -> None:
             progress.update(
@@ -328,25 +328,25 @@ def run(
         run_dir = run_experiment(cfg, on_generation=_on_gen)
 
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
-    console.print(f"[green]Experimento completado:[/green] {run_dir}")
-    console.print(f"Reporte HTML: {run_dir / 'report.html'}")
+    console.print(f"[green]Experiment completed:[/green] {run_dir}")
+    console.print(f"HTML Report: {run_dir / 'report.html'}")
     console.print_json(data={"test_metrics": summary.get("test_metrics")})
 
 
 @app.command("walk-forward")
 def walk_forward(
-    config: Path = typer.Argument(..., help="Ruta al YAML de configuración"),
+    config: Path = typer.Argument(..., help="Path to YAML configuration file"),
     seed: str | None = typer.Option(
         None,
         "--seed",
-        help="Sobreescribe evolution.seed (entero o 'random').",
+        help="Override evolution.seed (integer or 'random').",
     ),
 ) -> None:
-    """Ejecuta validación Walk-Forward completa."""
+    """Run full Walk-Forward validation."""
     raw_cfg, _ = _load_and_validate_or_exit(config)
     cfg = _apply_seed_override(raw_cfg, seed)
     console.print(
-        f"[cyan]Semillas:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
+        f"[cyan]Seeds:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
     )
     with Progress(
         SpinnerColumn(),
@@ -367,19 +367,19 @@ def walk_forward(
         run_dir = run_walk_forward_experiment(cfg, on_fold=_on_fold)
 
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
-    console.print(f"[green]Walk-Forward completado:[/green] {run_dir}")
-    console.print(f"WFE: {summary.get('wfe', 0):.3f} | Reporte: {run_dir / 'report.html'}")
+    console.print(f"[green]Walk-Forward completed:[/green] {run_dir}")
+    console.print(f"WFE: {summary.get('wfe', 0):.3f} | Report: {run_dir / 'report.html'}")
 
 
 @app.command()
 def backtest(
-    genome_path: Path = typer.Argument(..., help="JSON del genoma o payload exportado"),
-    csv_path: Path = typer.Option(..., "--csv", help="CSV de precios"),
-    instrument: str = typer.Option("MES", "--instrument", help="Preset de instrumento"),
+    genome_path: Path = typer.Argument(..., help="Path to genome JSON or exported strategy JSON"),
+    csv_path: Path = typer.Option(..., "--csv", help="Path to OHLCV CSV file"),
+    instrument: str = typer.Option("MES", "--instrument", help="Instrument preset"),
     contracts: int = typer.Option(1, "--contracts"),
     capital: float = typer.Option(25000.0, "--capital"),
 ) -> None:
-    """Ejecuta un backtest individual de una estrategia guardada."""
+    """Run a standalone backtest for a saved strategy."""
     raw = json.loads(genome_path.read_text(encoding="utf-8"))
     genome = raw["genome"] if "genome" in raw else raw
     inst = load_instrument_presets()[instrument.upper()]
@@ -396,23 +396,23 @@ def backtest(
 
 
 @app.command()
-def report(run_dir: Path = typer.Argument(..., help="Directorio del experimento")) -> None:
-    """Regenera el reporte HTML a partir de `report_payload.json`."""
+def report(run_dir: Path = typer.Argument(..., help="Experiment directory")) -> None:
+    """Regenerate the HTML report from `report_payload.json`."""
     payload = json.loads((run_dir / "report_payload.json").read_text(encoding="utf-8"))
     html_str = build_html_report(**payload)
     out = run_dir / "report.html"
     out.write_text(html_str, encoding="utf-8")
-    console.print(f"[green]Reporte regenerado:[/green] {out}")
+    console.print(f"[green]Report regenerated:[/green] {out}")
 
 
 @app.command()
 def export(
-    genome_path: Path = typer.Argument(..., help="Archivo JSON del genoma"),
-    fmt: str = typer.Option("readable", "--format", "-f", help=f"Formato: {', '.join(list_exporters())}"),
-    output: Path | None = typer.Option(None, "--output", "-o", help="Archivo de salida"),
+    genome_path: Path = typer.Argument(..., help="Path to genome JSON file"),
+    fmt: str = typer.Option("readable", "--format", "-f", help=f"Format: {', '.join(list_exporters())}"),
+    output: Path | None = typer.Option(None, "--output", "-o", help="Output file path"),
     strategy_name: str = typer.Option("GeneTraderStrategy", "--name"),
 ) -> None:
-    """Exporta una estrategia a JSON, YAML, Markdown legible, Python o NinjaScript NT8."""
+    """Export a strategy to JSON, YAML, readable Markdown, Python, or NinjaScript NT8."""
     raw = json.loads(genome_path.read_text(encoding="utf-8"))
     genome = raw["genome"] if "genome" in raw else raw
     meta = raw.get("metadata", {})
@@ -420,11 +420,11 @@ def export(
     content, ext = export_strategy(fmt, genome, meta)
     if output is not None:
         output.write_text(content, encoding="utf-8")
-        console.print(f"[green]Exportado a:[/green] {output}")
+        console.print(f"[green]Exported to:[/green] {output}")
     else:
         default_out = genome_path.with_suffix(ext)
         default_out.write_text(content, encoding="utf-8")
-        console.print(f"[green]Exportado ({fmt}) a:[/green] {default_out}")
+        console.print(f"[green]Exported ({fmt}) to:[/green] {default_out}")
 
 
 if __name__ == "__main__":

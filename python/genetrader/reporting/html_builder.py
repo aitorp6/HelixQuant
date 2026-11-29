@@ -59,29 +59,29 @@ def _direction_table_html(trades: list[dict[str, Any]], initial_capital: float) 
         return ""
     stats = compute_direction_stats(trades, initial_capital=initial_capital)
     rows_spec = [
-        ("Operaciones", "total_trades", "int"),
-        ("Ganadoras / Perdedoras", "_wl", "wl"),
+        ("Trades", "total_trades", "int"),
+        ("Winners / Losers", "_wl", "wl"),
         ("Win Rate (%)", "win_rate", "pct"),
         ("Net Profit ($)", "net_profit", "usd"),
         ("Gross Profit ($)", "gross_profit", "usd"),
         ("Gross Loss ($)", "gross_loss", "usd"),
-        ("Comisiones ($)", "total_commission", "usd"),
+        ("Commissions ($)", "total_commission", "usd"),
         ("Profit Factor", "profit_factor", "f2"),
         ("Expectancy ($/trade)", "expectancy", "usd"),
-        ("Media Ganadora ($)", "avg_win", "usd"),
-        ("Media Perdedora ($)", "avg_loss", "usd"),
+        ("Avg Win ($)", "avg_win", "usd"),
+        ("Avg Loss ($)", "avg_loss", "usd"),
         ("Payoff Ratio", "payoff_ratio", "f2"),
-        ("Mayor Ganancia ($)", "largest_win", "usd"),
-        ("Mayor Pérdida ($)", "largest_loss", "usd"),
-        ("Racha Máx. Ganadoras", "max_consec_wins", "int"),
-        ("Racha Máx. Perdedoras", "max_consec_losses", "int"),
+        ("Largest Win ($)", "largest_win", "usd"),
+        ("Largest Loss ($)", "largest_loss", "usd"),
+        ("Max Consec. Wins", "max_consec_wins", "int"),
+        ("Max Consec. Losses", "max_consec_losses", "int"),
         ("Max Drawdown ($)", "max_dd_usd", "usd"),
         ("Max Drawdown (%)", "max_dd_pct", "pct"),
         ("Recovery Factor", "recovery_factor", "f2"),
-        ("Duración Media (barras)", "avg_bars_held", "f1"),
-        ("MAE Medio ($)", "avg_mae_usd", "usd"),
-        ("MFE Medio ($)", "avg_mfe_usd", "usd"),
-        ("Eficiencia MFE (%)", "mfe_efficiency", "pct"),
+        ("Avg Duration (bars)", "avg_bars_held", "f1"),
+        ("Avg MAE ($)", "avg_mae_usd", "usd"),
+        ("Avg MFE ($)", "avg_mfe_usd", "usd"),
+        ("MFE Efficiency (%)", "mfe_efficiency", "pct"),
     ]
 
     def _fmt(d: dict[str, Any], key: str, kind: str) -> str:
@@ -109,11 +109,11 @@ def _direction_table_html(trades: list[dict[str, Any]], initial_capital: float) 
 
     return f"""
     <div class="panel">
-      <h2>Estadísticas Comparativas: Total vs. Largos vs. Cortos</h2>
+      <h2>Directional Statistics: Total vs. Long vs. Short</h2>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Métrica</th><th class="num">Total (All)</th><th class="num long">Largos (Long)</th><th class="num short">Cortos (Short)</th></tr>
+            <tr><th>Metric</th><th class="num">Total (All)</th><th class="num long">Long</th><th class="num short">Short</th></tr>
           </thead>
           <tbody>{"".join(body)}</tbody>
         </table>
@@ -145,11 +145,11 @@ def _hof_table_html(candidates: list[dict[str, Any]] | None) -> str:
         )
     return f"""
     <div class="panel">
-      <h2>Top Candidatos (Hall of Fame / Pareto)</h2>
+      <h2>Top Candidates (Hall of Fame / Pareto)</h2>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr><th>Rank</th><th>Isla</th><th class="num">Fitness</th><th class="num">Net Profit</th><th class="num">Sharpe</th><th class="num">Calmar</th><th class="num">PF</th><th class="num">Max DD%</th><th class="num">Win Rate</th><th class="num">Trades (L/S)</th></tr>
+            <tr><th>Rank</th><th>Island</th><th class="num">Fitness</th><th class="num">Net Profit</th><th class="num">Sharpe</th><th class="num">Calmar</th><th class="num">PF</th><th class="num">Max DD%</th><th class="num">Win Rate</th><th class="num">Trades (L/S)</th></tr>
           </thead>
           <tbody>{"".join(rows)}</tbody>
         </table>
@@ -181,20 +181,20 @@ def _top_strategies_table_html(top_strategies: list[dict[str, Any]]) -> str:
             f"<td class='num'>{te.get('max_drawdown_pct', 0):.2f}%</td>"
             f"<td class='num'>{te.get('win_rate', 0)*100:.1f}%</td>"
             f"<td class='num'>{te.get('total_trades', 0)} ({te.get('long_trades', 0)}L/{te.get('short_trades', 0)}S)</td>"
-            f"<td><button class='open-btn' onclick=\"openTab('tab-strat-{rank}')\">Abrir #{rank}</button></td>"
+            f"<td><button class='open-btn' onclick=\"openTab('tab-strat-{rank}')\">Open #{rank}</button></td>"
             f"</tr>"
         )
     return f"""
     <div class="panel">
-      <h2>Comparativa de las Top {len(top_strategies)} Estrategias Guardadas</h2>
+      <h2>Top {len(top_strategies)} Saved Strategies Comparison</h2>
       <div class="table-wrap">
         <table>
           <thead>
             <tr>
-              <th>Rank</th><th>Isla</th><th class="num">Train Fit</th>
+              <th>Rank</th><th>Island</th><th class="num">Train Fit</th>
               <th class="num">Train Net</th><th class="num">Val Net</th><th class="num">Test Net (OOS)</th>
               <th class="num">Test Sharpe</th><th class="num">Test Calmar</th><th class="num">Test PF</th>
-              <th class="num">Test DD%</th><th class="num">Test WR</th><th class="num">Test Trades (L/S)</th><th>Detalle</th>
+              <th class="num">Test DD%</th><th class="num">Test WR</th><th class="num">Test Trades (L/S)</th><th>Details</th>
             </tr>
           </thead>
           <tbody>{"".join(rows)}</tbody>
@@ -233,23 +233,23 @@ def _extreme_trades_html(trades: list[dict[str, Any]]) -> str:
 
     return f"""
     <div class="panel">
-      <h2>Mejores y Peores Operaciones</h2>
+      <h2>Best &amp; Worst Trades</h2>
       <div class="two-col">
         <div>
-          <h3>Top Ganadoras</h3>
+          <h3>Top Winners</h3>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Salida (UTC)</th><th>Dir</th><th class="num">Precio</th><th class="num">Barras</th><th>Motivo</th><th class="num">MAE / MFE</th><th class="num">Net PnL</th></tr></thead>
-              <tbody>{_rows(winners) or "<tr><td colspan='7'>Sin operaciones ganadoras</td></tr>"}</tbody>
+              <thead><tr><th>Exit (UTC)</th><th>Side</th><th class="num">Price</th><th class="num">Bars</th><th>Reason</th><th class="num">MAE / MFE</th><th class="num">Net PnL</th></tr></thead>
+              <tbody>{_rows(winners) or "<tr><td colspan='7'>No winning trades</td></tr>"}</tbody>
             </table>
           </div>
         </div>
         <div>
-          <h3>Top Perdedoras</h3>
+          <h3>Top Losers</h3>
           <div class="table-wrap">
             <table>
-              <thead><tr><th>Salida (UTC)</th><th>Dir</th><th class="num">Precio</th><th class="num">Barras</th><th>Motivo</th><th class="num">MAE / MFE</th><th class="num">Net PnL</th></tr></thead>
-              <tbody>{_rows(losers) or "<tr><td colspan='7'>Sin operaciones perdedoras</td></tr>"}</tbody>
+              <thead><tr><th>Exit (UTC)</th><th>Side</th><th class="num">Price</th><th class="num">Bars</th><th>Reason</th><th class="num">MAE / MFE</th><th class="num">Net PnL</th></tr></thead>
+              <tbody>{_rows(losers) or "<tr><td colspan='7'>No losing trades</td></tr>"}</tbody>
             </table>
           </div>
         </div>
@@ -281,7 +281,7 @@ def _render_strategy_section_html(
     sensitivity: dict[str, Any] | None,
     include_plotlyjs: bool | str,
     plotly_state: dict[str, bool],
-    title_prefix: str = "Estrategia Seleccionada",
+    title_prefix: str = "Selected Strategy",
     island_name: str | None = None,
 ) -> str:
     metrics_blocks = [
@@ -295,7 +295,7 @@ def _render_strategy_section_html(
 
     risk = genome.get("risk", {})
     sess = genome.get("session", {})
-    island_badge = f" | Isla origen: <code>{html.escape(str(island_name))}</code>" if island_name else ""
+    island_badge = f" | Source Island: <code>{html.escape(str(island_name))}</code>" if island_name else ""
     rules_html = f"""
     <div class="panel">
       <h2>{html.escape(title_prefix)} ({html.escape(str(genome.get('direction', '')))}{island_badge})</h2>
@@ -307,7 +307,7 @@ def _render_strategy_section_html(
          <b>Take Profit:</b> {html.escape(format_stop_spec(risk.get('take_profit')))} |
          <b>Trailing:</b> {html.escape(format_stop_spec(risk.get('trailing_stop')))} |
          <b>Breakeven:</b> {html.escape(format_stop_spec(risk.get('breakeven_trigger')))}</p>
-      <p><b>Ventana (min día):</b> {sess.get('entry_start_min', 0)} - {sess.get('entry_end_min', 1439)} |
+      <p><b>Session Window (min of day):</b> {sess.get('entry_start_min', 0)} - {sess.get('entry_end_min', 1439)} |
          <b>EOD flat:</b> {sess.get('eod_flat_min')}</p>
     </div>
     """
@@ -376,7 +376,7 @@ def build_html_report(
         )
 
         tab_buttons = [
-            '<button class="tab-btn active" data-tab="tab-overview" onclick="openTab(\'tab-overview\')">Resumen Global</button>'
+            '<button class="tab-btn active" data-tab="tab-overview" onclick="openTab(\'tab-overview\')">Global Summary</button>'
         ]
         tab_panels = [f'<div id="tab-overview" class="tab-panel active">{overview_html}</div>']
 
@@ -392,7 +392,7 @@ def build_html_report(
                 genome=s["genome"],
                 splits_metrics=[
                     ("In-Sample (Train)", s.get("train_metrics")),
-                    ("Validación (Val)", s.get("val_metrics")),
+                    ("Validation (Val)", s.get("val_metrics")),
                     ("Out-of-Sample (Test)", s.get("test_metrics")),
                 ],
                 initial_capital=initial_capital,
@@ -402,7 +402,7 @@ def build_html_report(
                 sensitivity=s.get("sensitivity"),
                 include_plotlyjs=include_plotlyjs,
                 plotly_state=plotly_state,
-                title_prefix=f"Estrategia #{rank}",
+                title_prefix=f"Strategy #{rank}",
                 island_name=isl,
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
@@ -435,9 +435,9 @@ def build_html_report(
             genome=best_genome,
             splits_metrics=[
                 ("In-Sample (Train)", summary.get("train_metrics")),
-                ("Validación (Val)", summary.get("val_metrics")),
+                ("Validation (Val)", summary.get("val_metrics")),
                 ("Out-of-Sample (Test)", summary.get("test_metrics")),
-                ("Walk-Forward OOS Agregado", summary.get("wf_oos_metrics")),
+                ("Walk-Forward Aggregated OOS", summary.get("wf_oos_metrics")),
             ],
             initial_capital=initial_capital,
             equity_segments=equity_segments,
@@ -446,7 +446,7 @@ def build_html_report(
             sensitivity=sensitivity,
             include_plotlyjs=include_plotlyjs,
             plotly_state=plotly_state,
-            title_prefix="Mejor Estrategia Seleccionada",
+            title_prefix="Best Selected Strategy",
             island_name=summary.get("best_island"),
         )
         body_content = strat_html + global_html + _hof_table_html(hall_of_fame or pareto)
@@ -454,7 +454,7 @@ def build_html_report(
 
     title = html.escape(str(summary.get("experiment_name", "GeneTrader Report")))
     return f"""<!DOCTYPE html>
-<html lang="es">
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <title>{title} - GeneTrader</title>

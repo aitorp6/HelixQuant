@@ -126,17 +126,17 @@ def test_html_report_generation(tmp_path: Path):
     out = tmp_path / "report.html"
     out.write_text(html, encoding="utf-8")
     assert out.exists()
-    assert "Convergencia Evolutiva" in html
+    assert "Evolutionary Convergence" in html
     assert "Fresh Blood" in html
-    assert "por Isla" in html
-    assert "Isla: trend" in html
-    assert "Heatmap Mensual" in html
-    assert "Total vs. Largos vs. Cortos" in html
+    assert "Island Evolution" in html
+    assert "Island: trend" in html
+    assert "Monthly Net PnL Heatmap" in html
+    assert "Total vs. Long vs. Short" in html
     assert "Total vs Long vs Short" in html
     assert "Rolling Expectancy" in html
-    assert "Top Ganadoras" in html
-    assert "Top Perdedoras" in html
-    assert "Top Candidatos" in html
+    assert "Top Winners" in html
+    assert "Top Losers" in html
+    assert "Top Candidates" in html
 
 
 def test_direction_stats_calculation():
@@ -219,7 +219,7 @@ def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
         assert (sdir / "exports" / f"strategy_rank_{rank:02d}.md").exists()
 
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
-    assert "Resumen Global" in html_text
+    assert "Global Summary" in html_text
     assert "openTab" in html_text
     assert "Plotly.Plots.resize" in html_text
     assert "tab-strat-1" in html_text
@@ -301,7 +301,7 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
         ["validate", str(ROOT / "configs" / "mnq_60m_quick.yaml"), "--skip-csv"],
     )
     assert res_ok.exit_code == 0
-    assert "Validación OK" in res_ok.stdout
+    assert "Validation OK" in res_ok.stdout
 
     bad_yaml = tmp_path / "bad_typo.yaml"
     bad_yaml.write_text(

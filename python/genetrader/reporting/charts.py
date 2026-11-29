@@ -39,15 +39,15 @@ def build_evolution_chart(history: list[dict[str, Any]]) -> go.Figure:
                 name="Fresh Blood",
                 mode="markers",
                 marker=dict(symbol="diamond", size=10, color="#d62728"),
-                text=[f"Fresh Blood: +{p[2]} individuos" for p in fb_points],
+                text=[f"Fresh Blood: +{p[2]} individuals" for p in fb_points],
                 hoverinfo="text+x",
             ),
             secondary_y=False,
         )
-    fig.update_layout(title="Convergencia Evolutiva", template="plotly_white", height=380, legend=dict(orientation="h", y=1.12))
-    fig.update_xaxes(title_text="Generación")
+    fig.update_layout(title="Evolutionary Convergence", template="plotly_white", height=380, legend=dict(orientation="h", y=1.12))
+    fig.update_xaxes(title_text="Generation")
     fig.update_yaxes(title_text="Fitness", secondary_y=False)
-    fig.update_yaxes(title_text="Nodos Promedio", secondary_y=True)
+    fig.update_yaxes(title_text="Avg Nodes", secondary_y=True)
     return fig
 
 
@@ -66,12 +66,12 @@ def build_islands_chart(history: list[dict[str, Any]]) -> go.Figure | None:
             stats = h.get("island_stats") or []
             fits.append(stats[idx]["best_fitness"] if idx < len(stats) else None)
         fig.add_trace(
-            go.Scatter(x=gens, y=fits, name=f"Isla: {name}", mode="lines+markers", line=dict(width=2))
+            go.Scatter(x=gens, y=fits, name=f"Island: {name}", mode="lines+markers", line=dict(width=2))
         )
     fig.update_layout(
-        title="Evolución por Isla (Mejor Fitness Local)",
-        xaxis_title="Generación",
-        yaxis_title="Fitness Local",
+        title="Island Evolution (Best Local Fitness)",
+        xaxis_title="Generation",
+        yaxis_title="Local Fitness",
         template="plotly_white",
         height=360,
         legend=dict(orientation="h", y=1.12),
@@ -99,12 +99,12 @@ def build_pareto_chart(pareto: list[dict[str, Any]], objective_names: list[str] 
                 marker=dict(size=12, color=sharpe, colorscale="Viridis", showscale=True, colorbar=dict(title="Sharpe")),
                 text=hover,
                 hoverinfo="text",
-                name="Frente de Pareto",
+                name="Pareto Front",
             )
         ]
     )
     fig.update_layout(
-        title="Frente de Pareto / Candidatos (Calmar vs Max Drawdown %)",
+        title="Pareto Front / Candidates (Calmar vs Max Drawdown %)",
         xaxis_title="Max Drawdown (%)",
         yaxis_title="Calmar Ratio",
         template="plotly_white",
@@ -126,7 +126,7 @@ def build_equity_drawdown_chart(segments: list[tuple[str, list[dict[str, Any]], 
         fig.add_trace(go.Scatter(x=xs, y=eq, name=f"Equity ({label})", mode="lines", line=dict(color=color, width=2)), row=1, col=1)
         fig.add_trace(go.Scatter(x=xs, y=dd_pct, name=f"DD% ({label})", mode="lines", fill="tozeroy", line=dict(color=color, width=1)), row=2, col=1)
 
-    fig.update_layout(title="Curva de Equity y Drawdown (%)", template="plotly_white", height=520, legend=dict(orientation="h", y=1.08))
+    fig.update_layout(title="Equity Curve & Drawdown (%)", template="plotly_white", height=520, legend=dict(orientation="h", y=1.08))
     fig.update_yaxes(title_text="Equity ($)", row=1, col=1)
     fig.update_yaxes(title_text="Drawdown (%)", row=2, col=1)
     return fig
@@ -147,7 +147,7 @@ def build_monthly_heatmap(trades: list[dict[str, Any]]) -> go.Figure | None:
     df["year"] = df["dt"].dt.year
     df["month"] = df["dt"].dt.month
     piv = df.pivot_table(index="year", columns="month", values="pnl", aggfunc="sum", fill_value=0.0)
-    months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"]
+    months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
     piv = piv.reindex(columns=range(1, 13), fill_value=0.0)
 
     fig = go.Figure(
@@ -159,10 +159,10 @@ def build_monthly_heatmap(trades: list[dict[str, Any]]) -> go.Figure | None:
             zmid=0.0,
             text=[[f"${v:,.0f}" for v in row] for row in piv.values],
             texttemplate="%{text}",
-            hovertemplate="Año %{y} - %{x}: $%{z:,.2f}<extra></extra>",
+            hovertemplate="Year %{y} - %{x}: $%{z:,.2f}<extra></extra>",
         )
     )
-    fig.update_layout(title="Heatmap Mensual de PnL Neto ($)", template="plotly_white", height=360)
+    fig.update_layout(title="Monthly Net PnL Heatmap ($)", template="plotly_white", height=360)
     return fig
 
 
@@ -179,7 +179,7 @@ def build_trade_diagnostics_chart(trades: list[dict[str, Any]]) -> go.Figure | N
     fig = make_subplots(
         rows=1,
         cols=3,
-        subplot_titles=("Distribución PnL ($)", "MAE vs MFE ($)", "PnL Neto por Hora (UTC)"),
+        subplot_titles=("PnL Distribution ($)", "MAE vs MFE ($)", "Net PnL by Hour (UTC)"),
     )
     fig.add_trace(go.Histogram(x=pnls, nbinsx=30, name="PnL", marker_color="#1f77b4"), row=1, col=1)
     fig.add_trace(
@@ -197,36 +197,36 @@ def build_trade_diagnostics_chart(trades: list[dict[str, Any]]) -> go.Figure | N
         go.Bar(
             x=df_h["hour"],
             y=df_h["pnl"],
-            name="PnL/Hora",
+            name="PnL/Hour",
             marker_color=["#2ca02c" if v >= 0 else "#d62728" for v in df_h["pnl"]],
         ),
         row=1,
         col=3,
     )
-    fig.update_layout(title="Diagnóstico de Operaciones", template="plotly_white", height=360, showlegend=False)
+    fig.update_layout(title="Trade Diagnostics", template="plotly_white", height=360, showlegend=False)
     fig.update_xaxes(title_text="PnL ($)", row=1, col=1)
     fig.update_xaxes(title_text="MAE ($)", row=1, col=2)
     fig.update_yaxes(title_text="MFE ($)", row=1, col=2)
-    fig.update_xaxes(title_text="Hora Entrada", row=1, col=3)
+    fig.update_xaxes(title_text="Entry Hour", row=1, col=3)
     return fig
 
 
 def build_monte_carlo_chart(mc: dict[str, Any]) -> go.Figure:
     steps = mc["percentile_steps"]
-    fig = make_subplots(rows=1, cols=2, column_widths=[0.65, 0.35], subplot_titles=("Abanico de Simulación Monte Carlo", "Distribución Max Drawdown (%)"))
+    fig = make_subplots(rows=1, cols=2, column_widths=[0.65, 0.35], subplot_titles=("Monte Carlo Simulation Fan", "Max Drawdown (%) Distribution"))
     fig.add_trace(go.Scatter(x=steps, y=mc["p95_curve"], name="P95", line=dict(color="rgba(44,160,44,0.3)", width=1)), row=1, col=1)
     fig.add_trace(go.Scatter(x=steps, y=mc["p5_curve"], name="P5", fill="tonexty", fillcolor="rgba(44,160,44,0.12)", line=dict(color="rgba(44,160,44,0.3)", width=1)), row=1, col=1)
     fig.add_trace(go.Scatter(x=steps, y=mc["p75_curve"], name="P75", line=dict(color="rgba(31,119,180,0.4)", width=1)), row=1, col=1)
     fig.add_trace(go.Scatter(x=steps, y=mc["p25_curve"], name="P25", fill="tonexty", fillcolor="rgba(31,119,180,0.18)", line=dict(color="rgba(31,119,180,0.4)", width=1)), row=1, col=1)
-    fig.add_trace(go.Scatter(x=steps, y=mc["p50_curve"], name="Mediana (P50)", line=dict(color="#1f77b4", width=2.5)), row=1, col=1)
+    fig.add_trace(go.Scatter(x=steps, y=mc["p50_curve"], name="Median (P50)", line=dict(color="#1f77b4", width=2.5)), row=1, col=1)
 
     fig.add_trace(go.Histogram(x=mc["max_dd_pcts"], nbinsx=30, name="Max DD%", marker_color="#d62728"), row=1, col=2)
     fig.update_layout(
-        title=f"Monte Carlo ({mc['simulations']} sims | Prob Positiva: {mc['prob_positive']*100:.1f}% | Prob Ruina: {mc['prob_ruin']*100:.1f}%)",
+        title=f"Monte Carlo ({mc['simulations']} sims | Prob Positive: {mc['prob_positive']*100:.1f}% | Prob Ruin: {mc['prob_ruin']*100:.1f}%)",
         template="plotly_white",
         height=390,
     )
-    fig.update_xaxes(title_text="Nº Trade", row=1, col=1)
+    fig.update_xaxes(title_text="Trade #", row=1, col=1)
     fig.update_yaxes(title_text="Equity ($)", row=1, col=1)
     fig.update_xaxes(title_text="Max Drawdown (%)", row=1, col=2)
     return fig
@@ -239,7 +239,7 @@ def build_sensitivity_chart(sens: dict[str, Any]) -> go.Figure | None:
     labels = [p["label"] for p in pts]
     sharpes = [p["sharpe"] for p in pts]
     profits = [p["net_profit"] for p in pts]
-    fig = make_subplots(rows=1, cols=2, subplot_titles=("Sharpe bajo Perturbación", "Net Profit ($) bajo Perturbación"))
+    fig = make_subplots(rows=1, cols=2, subplot_titles=("Sharpe Under Perturbation", "Net Profit ($) Under Perturbation"))
     fig.add_trace(
         go.Bar(x=labels, y=sharpes, marker_color=["#2ca02c" if s > 0 else "#d62728" for s in sharpes], name="Sharpe"),
         row=1,
@@ -253,7 +253,7 @@ def build_sensitivity_chart(sens: dict[str, Any]) -> go.Figure | None:
     )
     fig.add_hline(y=sens.get("base_net_profit", 0.0), line_dash="dash", line_color="#1f77b4", row=1, col=2)
     fig.update_layout(
-        title=f"Análisis de Sensibilidad Paramétrica (Rentables: {sens['profitable_ratio']*100:.0f}%)",
+        title=f"Parameter Sensitivity Analysis (Profitable: {sens['profitable_ratio']*100:.0f}%)",
         template="plotly_white",
         height=380,
         showlegend=False,
@@ -309,12 +309,12 @@ def build_long_short_equity_chart(trades: list[dict[str, Any]]) -> go.Figure | N
         )
 
     fig.update_layout(
-        title="Curva de PnL Acumulado y Drawdown por Dirección (Total vs Long vs Short)",
+        title="Cumulative PnL & Drawdown by Direction (Total vs Long vs Short)",
         template="plotly_white",
         height=500,
         legend=dict(orientation="h", y=1.09),
     )
-    fig.update_yaxes(title_text="PnL Acumulado ($)", row=1, col=1)
+    fig.update_yaxes(title_text="Cumulative PnL ($)", row=1, col=1)
     fig.update_yaxes(title_text="Drawdown ($)", row=2, col=1)
     return fig
 
@@ -322,7 +322,7 @@ def build_long_short_equity_chart(trades: list[dict[str, Any]]) -> go.Figure | N
 def build_exit_and_calendar_chart(trades: list[dict[str, Any]]) -> go.Figure | None:
     if not trades:
         return None
-    day_names = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"]
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     df = pd.DataFrame(
         [
             {
@@ -347,9 +347,9 @@ def build_exit_and_calendar_chart(trades: list[dict[str, Any]]) -> go.Figure | N
         rows=1,
         cols=3,
         subplot_titles=(
-            "PnL Neto por Motivo de Salida ($)",
-            "PnL por Día de la Semana (Long vs Short)",
-            "PnL Anual (Long vs Short)",
+            "Net PnL by Exit Reason ($)",
+            "PnL by Day of Week (Long vs Short)",
+            "Annual PnL (Long vs Short)",
         ),
     )
 
@@ -360,7 +360,7 @@ def build_exit_and_calendar_chart(trades: list[dict[str, Any]]) -> go.Figure | N
             text=[f"n={c}" for c in exit_grp["cnt"]],
             textposition="auto",
             marker_color=["#2ca02c" if v >= 0 else "#d62728" for v in exit_grp["pnl"]],
-            name="Motivo Salida",
+            name="Exit Reason",
             showlegend=False,
         ),
         row=1,
@@ -399,7 +399,7 @@ def build_exit_and_calendar_chart(trades: list[dict[str, Any]]) -> go.Figure | N
 
     fig.update_layout(
         title=dict(
-            text="Desglose por Motivo de Salida, Día de la Semana y Año",
+            text="Breakdown by Exit Reason, Day of Week, and Year",
             x=0.01,
             xanchor="left",
             y=0.96,
@@ -431,8 +431,8 @@ def build_edge_and_holding_chart(trades: list[dict[str, Any]]) -> go.Figure | No
         cols=3,
         subplot_titles=(
             f"Rolling Expectancy ({win} trades)",
-            "Duración (Barras) vs PnL ($)",
-            "Distribución PnL (Long vs Short)",
+            "Duration (Bars) vs PnL ($)",
+            "PnL Distribution (Long vs Short)",
         ),
     )
 
@@ -483,7 +483,7 @@ def build_edge_and_holding_chart(trades: list[dict[str, Any]]) -> go.Figure | No
 
     fig.update_layout(
         title=dict(
-            text="Estabilidad del Edge, Duración de Trades y Distribución Direccional",
+            text="Edge Stability, Trade Duration, and Directional Distribution",
             x=0.01,
             xanchor="left",
             y=0.96,
@@ -495,9 +495,9 @@ def build_edge_and_holding_chart(trades: list[dict[str, Any]]) -> go.Figure | No
         barmode="overlay",
         legend=dict(orientation="h", x=1.0, xanchor="right", y=1.15, yanchor="bottom"),
     )
-    fig.update_xaxes(title_text="Nº Trade", row=1, col=1)
+    fig.update_xaxes(title_text="Trade #", row=1, col=1)
     fig.update_yaxes(title_text="Expectancy ($)", row=1, col=1)
-    fig.update_xaxes(title_text="Barras en Trade", row=1, col=2)
+    fig.update_xaxes(title_text="Bars in Trade", row=1, col=2)
     fig.update_yaxes(title_text="PnL ($)", row=1, col=2)
     fig.update_xaxes(title_text="PnL ($)", row=1, col=3)
     return fig
@@ -537,9 +537,9 @@ def build_top_strategies_comparison_chart(top_strategies: list[dict[str, Any]]) 
     if added < 2:
         return None
     fig.update_layout(
-        title="Comparativa de PnL Out-of-Sample — Top Estrategias ($)",
-        xaxis_title="Fecha (UTC)",
-        yaxis_title="PnL Neto desde Inicio OOS ($)",
+        title="Out-of-Sample PnL Comparison — Top Strategies ($)",
+        xaxis_title="Date (UTC)",
+        yaxis_title="Net PnL Since OOS Start ($)",
         template="plotly_white",
         height=420,
         legend=dict(orientation="h", y=1.10),
