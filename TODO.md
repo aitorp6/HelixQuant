@@ -67,6 +67,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - ATR-normalized volatility targeting.
   - `max_daily_loss` and `max_trades_per_day` intraday risk limits.
 - [ ] **Partial Exits / Scale-Out:** Close a fraction of contracts at target #1 (e.g., 1R) while letting the remainder trail.
+- [ ] **Full Time-Based Exit (`max_bars_in_trade`) Optimization & Export:** Extend existing `grammar.max_bars_range` with dedicated `mutate_risk` mutation (plus toggling `None` vs. bounded bars), optional pure time-exit mode (without mandatory SL/TP), **NinjaScript `.cs` exporter support**, and `sensitivity.rs` perturbation.
 - [ ] **Volatility-Scaled Slippage:** Model increased slippage during high-ATR bars or market open/close minutes.
 
 ---
@@ -76,6 +77,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Multi-Timeframe (MTF) Context:** Combine fast-timeframe entry triggers (e.g., `5m`) with higher-timeframe trend/regime filters (`60m` or `Daily` resampled without look-ahead bias).
 - [ ] **Behavioral / Phenotypic Deduplication:** Deduplicate Hall of Fame and Top-N strategies by daily PnL / trade-overlap correlation (not just AST `structural_hash`) so every report tab represents a genuinely distinct trading edge.
 - [ ] **Warm-Start / Seeded Populations:** Seed Generation 0 from previously saved `best_genome.json` strategies or user-defined templates.
+- [ ] **Selective Parameter Fine-Tuning (`genetrader tune`):** Load an existing `genome.json`, lock its AST rule structure (and any user-pinned parameters), and run genetic/evolutionary optimization strictly over a chosen subset of parameters (indicator periods, shifts, thresholds, SL/TP/trailing/breakeven/`max_bars_in_trade`, or session windows).
 - [ ] **Checkpointing & Resume:** Periodically checkpoint population state during long runs so interrupted experiments can resume cleanly.
 
 ---
