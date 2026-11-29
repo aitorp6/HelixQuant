@@ -1,4 +1,4 @@
-# GeneTrader (`GeneradorGenético`)
+# GeneTrader
 
 A high-performance, extensible **genetic trading strategy generator** built with a **Rust** evolutionary/backtesting core (`genetic_core` + `genetic_py` via PyO3/Maturin) and a **Python** orchestration, configuration, reporting, and code-export layer (`genetrader`).
 
