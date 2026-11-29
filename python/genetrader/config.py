@@ -5,7 +5,76 @@ from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+VALID_FITNESS_METRICS = frozenset(
+    {
+        "sharpe",
+        "sortino",
+        "calmar",
+        "profit_factor",
+        "sqn",
+        "net_profit",
+        "equity_r2",
+        "max_drawdown_pct",
+        "max_drawdown_usd",
+        "win_rate",
+        "expectancy",
+        "node_count",
+        "trade_count",
+        "ulcer_index",
+    }
+)
+
+VALID_EXPORT_FORMATS = frozenset({"json", "yaml", "readable", "python", "ninjascript"})
+
+SESSION_PRESETS: dict[str, dict[str, int | None]] = {
+    "RTH": {"entry_start_min": 570, "entry_end_min": 945, "eod_flat_min": 960},
+    "ETH": {"entry_start_min": 1080, "entry_end_min": 945, "eod_flat_min": 960},
+    "NY_AM": {"entry_start_min": 570, "entry_end_min": 690, "eod_flat_min": 960},
+    "LONDON": {"entry_start_min": 180, "entry_end_min": 690, "eod_flat_min": None},
+    "FULL_DAY": {"entry_start_min": 0, "entry_end_min": 1439, "eod_flat_min": None},
+}
+
+
+def parse_time_to_minutes(v: Any, *, allow_none: bool = False) -> int | None:
+    """Parse an integer minute (0..1439) or 'HH:MM' string into minutes from midnight."""
+    if v is None:
+        if allow_none:
+            return None
+        raise ValueError("time value cannot be null")
+    if isinstance(v, bool):
+        raise ValueError("time value must be an integer (0..1439) or 'HH:MM' string")
+    if isinstance(v, int):
+        if v < 0 or v > 1439:
+            raise ValueError(f"time in minutes must be between 0 and 1439, got {v}")
+        return v
+    if isinstance(v, str):
+        s = v.strip()
+        if allow_none and s.lower() in {"", "none", "null"}:
+            return None
+        if ":" in s:
+            parts = s.split(":")
+            if len(parts) != 2:
+                raise ValueError(f"invalid time string {v!r}; expected 'HH:MM'")
+            try:
+                hh = int(parts[0])
+                mm = int(parts[1])
+            except ValueError as exc:
+                raise ValueError(f"invalid time string {v!r}; expected 'HH:MM'") from exc
+            if hh < 0 or hh > 23 or mm < 0 or mm > 59:
+                raise ValueError(f"time {v!r} out of range (expected 00:00..23:59)")
+            return hh * 60 + mm
+        try:
+            n = int(s)
+        except ValueError as exc:
+            raise ValueError(
+                f"invalid time value {v!r}; expected 'HH:MM' or integer minutes (0..1439)"
+            ) from exc
+        if n < 0 or n > 1439:
+            raise ValueError(f"time in minutes must be between 0 and 1439, got {n}")
+        return n
+    raise ValueError(f"invalid time value {v!r}; expected 'HH:MM' or integer minutes (0..1439)")
 
 
 def generate_random_seed() -> int:
@@ -42,6 +111,8 @@ def parse_seed_value(v: Any) -> int | None:
 
 
 class InstrumentConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     symbol: str = "MES"
     tick_size: float = 0.25
     point_value: float = 5.0
@@ -50,6 +121,8 @@ class InstrumentConfig(BaseModel):
 
 
 class DataConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     csv_path: str
     symbol: str | None = None
     train_pct: float = 0.60
@@ -66,11 +139,14 @@ class DataConfig(BaseModel):
 
 
 class GrammarModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     max_depth: int = 4
     max_nodes: int = 15
     max_shift: int = 3
     allow_exit_rules: bool = False
     direction: Literal["LongOnly", "ShortOnly", "LongShort", "LongShortSymmetric"] = "LongShort"
+    session_preset: str | None = None
     entry_start_min: int = 0
     entry_end_min: int = 1439
     eod_flat_min: int | None = None
@@ -83,18 +159,98 @@ class GrammarModel(BaseModel):
     max_bars_range: tuple[int, int] | None = None
     enabled_indicators: list[str] = Field(default_factory=list)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _normalize_session_aliases(cls, data: Any) -> Any:
+        if not isinstance(data, dict):
+            return data
+        out = dict(data)
+        aliases = (
+            ("entry_start", "entry_start_min"),
+            ("entry_end", "entry_end_min"),
+            ("eod_flat", "eod_flat_min"),
+        )
+        for alias, canonical in aliases:
+            if alias in out:
+                if canonical in out:
+                    raise ValueError(f"Specify either '{alias}' or '{canonical}', not both")
+                out[canonical] = out.pop(alias)
+        preset = out.get("session_preset")
+        if preset is not None:
+            key = str(preset).strip().upper()
+            if key not in SESSION_PRESETS:
+                raise ValueError(
+                    f"Unknown session_preset {preset!r}. Available: {sorted(SESSION_PRESETS)}"
+                )
+            out["session_preset"] = key
+            for field, val in SESSION_PRESETS[key].items():
+                if field not in out:
+                    out[field] = val
+        return out
+
+    @field_validator("entry_start_min", "entry_end_min", mode="before")
+    @classmethod
+    def _validate_entry_time(cls, v: Any) -> int:
+        parsed = parse_time_to_minutes(v, allow_none=False)
+        assert parsed is not None
+        return parsed
+
+    @field_validator("eod_flat_min", mode="before")
+    @classmethod
+    def _validate_eod_time(cls, v: Any) -> int | None:
+        return parse_time_to_minutes(v, allow_none=True)
+
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> "GrammarModel":
+        if self.max_depth < 1:
+            raise ValueError(f"max_depth must be >= 1, got {self.max_depth}")
+        if self.max_nodes < 1:
+            raise ValueError(f"max_nodes must be >= 1, got {self.max_nodes}")
+        if self.max_shift < 0:
+            raise ValueError(f"max_shift must be >= 0, got {self.max_shift}")
+        if not (1 <= self.allowed_days_mask <= 127):
+            raise ValueError(f"allowed_days_mask must be in 1..127, got {self.allowed_days_mask}")
+        if self.sl_ticks_range[0] < 1 or self.sl_ticks_range[0] > self.sl_ticks_range[1]:
+            raise ValueError(f"Invalid sl_ticks_range: {self.sl_ticks_range}")
+        if self.tp_ticks_range[0] < 1 or self.tp_ticks_range[0] > self.tp_ticks_range[1]:
+            raise ValueError(f"Invalid tp_ticks_range: {self.tp_ticks_range}")
+        if self.max_bars_range is not None:
+            if self.max_bars_range[0] < 1 or self.max_bars_range[0] > self.max_bars_range[1]:
+                raise ValueError(f"Invalid max_bars_range: {self.max_bars_range}")
+        return self
+
 
 class ScalarWeightModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     metric: str
     weight: float
 
+    @field_validator("metric")
+    @classmethod
+    def _validate_metric(cls, v: str) -> str:
+        if v not in VALID_FITNESS_METRICS:
+            raise ValueError(f"Unknown metric {v!r}. Valid metrics: {sorted(VALID_FITNESS_METRICS)}")
+        return v
+
 
 class NsgaObjectiveModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     metric: str
     direction: Literal["maximize", "minimize"] = "maximize"
 
+    @field_validator("metric")
+    @classmethod
+    def _validate_metric(cls, v: str) -> str:
+        if v not in VALID_FITNESS_METRICS:
+            raise ValueError(f"Unknown metric {v!r}. Valid metrics: {sorted(VALID_FITNESS_METRICS)}")
+        return v
+
 
 class FitnessModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     mode: Literal["scalar", "nsga2"] = "scalar"
     scalar_weights: list[ScalarWeightModel] = Field(
         default_factory=lambda: [
@@ -115,14 +271,42 @@ class FitnessModel(BaseModel):
     max_drawdown_pct_limit: float = 35.0
     parsimony_coeff: float = 0.005
 
+    @model_validator(mode="after")
+    def _validate_fitness(self) -> "FitnessModel":
+        if self.min_trades < 0:
+            raise ValueError(f"min_trades must be >= 0, got {self.min_trades}")
+        if self.max_drawdown_pct_limit <= 0:
+            raise ValueError(f"max_drawdown_pct_limit must be > 0, got {self.max_drawdown_pct_limit}")
+        if self.parsimony_coeff < 0:
+            raise ValueError(f"parsimony_coeff must be >= 0, got {self.parsimony_coeff}")
+        if self.mode == "scalar" and not self.scalar_weights:
+            raise ValueError("scalar_weights cannot be empty when mode == 'scalar'")
+        if self.mode == "nsga2" and len(self.nsga2_objectives) < 2:
+            raise ValueError("nsga2_objectives must contain at least 2 objectives")
+        return self
+
 
 class BacktestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     initial_capital: float = 25_000.0
     contracts: int = 1
     warmup_bars: int = 60
 
+    @model_validator(mode="after")
+    def _validate_backtest(self) -> "BacktestModel":
+        if self.initial_capital <= 0:
+            raise ValueError(f"initial_capital must be > 0, got {self.initial_capital}")
+        if self.contracts < 1:
+            raise ValueError(f"contracts must be >= 1, got {self.contracts}")
+        if self.warmup_bars < 0:
+            raise ValueError(f"warmup_bars must be >= 0, got {self.warmup_bars}")
+        return self
+
 
 class EvolutionModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     population_size: int = 80
     generations: int = 20
     crossover_prob: float = 0.75
@@ -141,8 +325,40 @@ class EvolutionModel(BaseModel):
     def _validate_seed(cls, v: Any) -> int | None:
         return parse_seed_value(v)
 
+    @model_validator(mode="after")
+    def _validate_evolution(self) -> "EvolutionModel":
+        if self.population_size < 4:
+            raise ValueError(f"population_size must be >= 4, got {self.population_size}")
+        if self.generations < 1:
+            raise ValueError(f"generations must be >= 1, got {self.generations}")
+        if not (0.0 <= self.crossover_prob <= 1.0):
+            raise ValueError(f"crossover_prob must be in [0.0, 1.0], got {self.crossover_prob}")
+        if not (0.0 <= self.mutation_prob <= 1.0):
+            raise ValueError(f"mutation_prob must be in [0.0, 1.0], got {self.mutation_prob}")
+        if self.tournament_size < 2:
+            raise ValueError(f"tournament_size must be >= 2, got {self.tournament_size}")
+        if self.elite_count < 0 or self.elite_count >= self.population_size:
+            raise ValueError(
+                f"elite_count ({self.elite_count}) must be in [0, population_size - 1]"
+            )
+        if self.hall_of_fame_size < 1:
+            raise ValueError(f"hall_of_fame_size must be >= 1, got {self.hall_of_fame_size}")
+        if self.fresh_blood_interval < 0:
+            raise ValueError(f"fresh_blood_interval must be >= 0, got {self.fresh_blood_interval}")
+        if not (0.0 <= self.fresh_blood_ratio <= 0.9):
+            raise ValueError(f"fresh_blood_ratio must be in [0.0, 0.9], got {self.fresh_blood_ratio}")
+        if self.stagnation_generations < 0:
+            raise ValueError(f"stagnation_generations must be >= 0, got {self.stagnation_generations}")
+        if not (0.0 <= self.stagnation_replace_ratio <= 0.9):
+            raise ValueError(
+                f"stagnation_replace_ratio must be in [0.0, 0.9], got {self.stagnation_replace_ratio}"
+            )
+        return self
+
 
 class WalkForwardModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     enabled: bool = False
     n_splits: int = 5
     train_ratio: float = 0.70
@@ -150,8 +366,22 @@ class WalkForwardModel(BaseModel):
     out_of_sample_bars: int | None = None
     anchored: bool = False
 
+    @model_validator(mode="after")
+    def _validate_wf(self) -> "WalkForwardModel":
+        if self.n_splits < 1:
+            raise ValueError(f"walk_forward.n_splits must be >= 1, got {self.n_splits}")
+        if not (0.1 < self.train_ratio < 0.95):
+            raise ValueError(f"walk_forward.train_ratio must be in (0.1, 0.95), got {self.train_ratio}")
+        if (self.in_sample_bars is None) != (self.out_of_sample_bars is None):
+            raise ValueError("in_sample_bars and out_of_sample_bars must both be set or both null")
+        if self.in_sample_bars is not None and (self.in_sample_bars < 50 or (self.out_of_sample_bars or 0) < 20):
+            raise ValueError("in_sample_bars (>= 50) and out_of_sample_bars (>= 20) are too small")
+        return self
+
 
 class MonteCarloModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     enabled: bool = True
     simulations: int = 1000
     with_replacement: bool = True
@@ -165,13 +395,29 @@ class MonteCarloModel(BaseModel):
     def _validate_seed(cls, v: Any) -> int | None:
         return parse_seed_value(v)
 
+    @model_validator(mode="after")
+    def _validate_mc(self) -> "MonteCarloModel":
+        if self.simulations < 1:
+            raise ValueError(f"monte_carlo.simulations must be >= 1, got {self.simulations}")
+        if self.extra_slippage_ticks_max < 0:
+            raise ValueError("extra_slippage_ticks_max must be >= 0")
+        if not (0.0 <= self.trade_skip_prob < 1.0):
+            raise ValueError(f"trade_skip_prob must be in [0.0, 1.0), got {self.trade_skip_prob}")
+        if self.ruin_dd_pct <= 0:
+            raise ValueError(f"ruin_dd_pct must be > 0, got {self.ruin_dd_pct}")
+        return self
+
 
 class SensitivityModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     enabled: bool = True
     perturbation_pcts: list[float] = Field(default_factory=lambda: [-0.2, -0.1, 0.1, 0.2])
 
 
 class IslandSpecModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     name: str
     population_size: int | None = None
     crossover_prob: float | None = None
@@ -185,6 +431,8 @@ class IslandSpecModel(BaseModel):
 
 
 class IslandsModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     enabled: bool = False
     migration_interval: int = 5
     migration_count: int = 2
@@ -192,8 +440,36 @@ class IslandsModel(BaseModel):
     migration_mode: Literal["crossover", "clone", "hybrid"] = "crossover"
     islands: list[IslandSpecModel] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def _validate_islands(self) -> "IslandsModel":
+        if self.migration_interval < 1:
+            raise ValueError("islands.migration_interval must be >= 1")
+        if self.migration_count < 1:
+            raise ValueError("islands.migration_count must be >= 1")
+        names = [isl.name for isl in self.islands]
+        if len(names) != len(set(names)):
+            raise ValueError("islands.islands names must be unique")
+        if self.enabled and not self.islands:
+            raise ValueError("islands.enabled is true but islands.islands is empty")
+        return self
+
+
+def _merge_island_grammar(base_grammar: dict[str, Any], override: dict[str, Any]) -> GrammarModel:
+    merged = dict(base_grammar)
+    for alias, canonical in (
+        ("entry_start", "entry_start_min"),
+        ("entry_end", "entry_end_min"),
+        ("eod_flat", "eod_flat_min"),
+    ):
+        if alias in override:
+            merged.pop(canonical, None)
+    merged.update(override)
+    return GrammarModel(**merged)
+
 
 class RunConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     experiment_name: str = "experiment"
     output_dir: str = "runs"
     instrument: str | InstrumentConfig = "MES"
@@ -211,6 +487,28 @@ class RunConfig(BaseModel):
         default_factory=lambda: ["json", "readable", "python", "ninjascript"]
     )
     plotly_include_js: bool | str = True
+
+    @field_validator("export_formats")
+    @classmethod
+    def _validate_export_formats(cls, v: list[str]) -> list[str]:
+        invalid = [fmt for fmt in v if fmt not in VALID_EXPORT_FORMATS]
+        if invalid:
+            raise ValueError(
+                f"Unknown export_formats {invalid}. Valid formats: {sorted(VALID_EXPORT_FORMATS)}"
+            )
+        return v
+
+    @model_validator(mode="after")
+    def _validate_island_overrides(self) -> "RunConfig":
+        if self.islands.islands:
+            base_g = self.grammar.model_dump(exclude={"session_preset"})
+            base_f = self.fitness.model_dump()
+            for isl in self.islands.islands:
+                if isl.grammar is not None:
+                    _merge_island_grammar(base_g, isl.grammar)
+                if isl.fitness is not None:
+                    FitnessModel(**{**base_f, **isl.fitness})
+        return self
 
     def resolve_seeds(self) -> "RunConfig":
         resolved = self.model_copy(deep=True)
@@ -231,7 +529,7 @@ class RunConfig(BaseModel):
 
     def to_rust_evolution_dict(self, instruments_yaml: Path | None = None) -> dict[str, Any]:
         inst = self.resolve_instrument(instruments_yaml)
-        base_grammar = self.grammar.model_dump()
+        base_grammar = self.grammar.model_dump(exclude={"session_preset"})
         base_fitness = self.fitness.model_dump()
 
         islands_payload = None
@@ -240,7 +538,9 @@ class RunConfig(BaseModel):
             for isl in self.islands.islands:
                 merged_grammar = None
                 if isl.grammar is not None:
-                    merged_grammar = GrammarModel(**{**base_grammar, **isl.grammar}).model_dump()
+                    merged_grammar = _merge_island_grammar(
+                        base_grammar, isl.grammar
+                    ).model_dump(exclude={"session_preset"})
                 merged_fitness = None
                 if isl.fitness is not None:
                     merged_fitness = FitnessModel(**{**base_fitness, **isl.fitness}).model_dump()
@@ -315,5 +615,53 @@ def load_instrument_presets(path: Path | None = None) -> dict[str, InstrumentCon
 
 def load_run_config(path: str | Path) -> RunConfig:
     p = Path(path)
-    raw = yaml.safe_load(p.read_text(encoding="utf-8"))
+    if not p.is_file():
+        raise FileNotFoundError(f"Config file not found: {p}")
+    try:
+        raw = yaml.safe_load(p.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"Invalid YAML syntax in {p}: {exc}") from exc
+    if not isinstance(raw, dict):
+        raise ValueError(f"Config file {p} must contain a YAML mapping at top level")
     return RunConfig(**raw)
+
+
+def validate_run_config_environment(
+    cfg: RunConfig,
+    *,
+    check_csv: bool = True,
+    instruments_yaml: Path | None = None,
+) -> dict[str, Any]:
+    """Validate instrument, indicator names, islands, and CSV readability upfront."""
+    from genetrader import engine
+
+    inst = cfg.resolve_instrument(instruments_yaml)
+    cfg.to_rust_evolution_dict(instruments_yaml)
+
+    available_inds = {ind["name"] for ind in engine.list_indicators()}
+    unknown_base = [name for name in cfg.grammar.enabled_indicators if name not in available_inds]
+    if unknown_base:
+        raise ValueError(
+            f"Unknown grammar.enabled_indicators: {unknown_base}. Run `genetrader indicators` to list valid names."
+        )
+    for isl in cfg.islands.islands:
+        if isl.grammar and "enabled_indicators" in isl.grammar:
+            bad = [name for name in (isl.grammar["enabled_indicators"] or []) if name not in available_inds]
+            if bad:
+                raise ValueError(
+                    f"Unknown enabled_indicators in island '{isl.name}': {bad}. Run `genetrader indicators` to list valid names."
+                )
+
+    csv_info = None
+    if check_csv:
+        csv_path = Path(cfg.data.csv_path)
+        if not csv_path.is_file():
+            raise FileNotFoundError(f"data.csv_path not found: {csv_path}")
+        csv_info = engine.inspect_csv(str(csv_path), cfg.data.symbol)
+
+    return {
+        "experiment_name": cfg.experiment_name,
+        "instrument": inst.symbol,
+        "csv_info": csv_info,
+        "islands": len(cfg.islands.islands) if cfg.islands.enabled else 0,
+    }

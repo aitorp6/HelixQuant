@@ -8,6 +8,42 @@ genetrader --help
 
 ---
 
+## `genetrader validate`
+
+Validates a YAML configuration upfront (schema, unknown/misspelled keys, parameter bounds, metric names, `enabled_indicators`, island overrides, and CSV readability) without running evolution.
+
+```bash
+genetrader validate CONFIG_PATH [--skip-csv]
+```
+
+**Example:**
+
+```bash
+genetrader validate configs/mnq_60m_quick.yaml
+```
+
+---
+
+## `genetrader runs`
+
+Lists completed experiments in `runs/` with their OOS Net Profit, Sharpe, Profit Factor, Max Drawdown %, trade count, and resolved evolution seed.
+
+```bash
+genetrader runs [--dir runs] [--limit 20] [--sort date|sharpe|net_profit|calmar|pf]
+```
+
+---
+
+## `genetrader show`
+
+Displays Train / Validation / Test metrics, resolved seeds, and human-readable entry/exit rules for a saved run and strategy rank right in the terminal.
+
+```bash
+genetrader show RUN_DIR [--rank 1]
+```
+
+---
+
 ## `genetrader indicators`
 
 Lists every indicator registered in `IndicatorRegistry`, along with its semantic domain (`SeriesDomain`), parameter names, and warmup hint.

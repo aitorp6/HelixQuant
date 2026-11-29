@@ -123,3 +123,93 @@ def test_random_seed_parsing_and_resolution():
     rust_dict = rc.to_rust_evolution_dict(ROOT / "configs" / "instruments.yaml")
     assert isinstance(rust_dict["seed"], int)
     assert 1 <= rust_dict["seed"] < 2**53
+
+
+def test_hhmm_session_hours_aliases_and_presets():
+    from genetrader.config import DataConfig, GrammarModel, IslandSpecModel, IslandsModel, RunConfig
+
+    gm = GrammarModel(entry_start="09:30", entry_end="15:45", eod_flat="16:00")
+    assert gm.entry_start_min == 570
+    assert gm.entry_end_min == 945
+    assert gm.eod_flat_min == 960
+
+    gm_direct = GrammarModel(entry_start_min="08:15", entry_end_min="15:30", eod_flat_min=None)
+    assert gm_direct.entry_start_min == 495
+    assert gm_direct.entry_end_min == 930
+    assert gm_direct.eod_flat_min is None
+
+    gm_preset = GrammarModel(session_preset="RTH")
+    assert gm_preset.entry_start_min == 570
+    assert gm_preset.entry_end_min == 945
+    assert gm_preset.eod_flat_min == 960
+
+    gm_override = GrammarModel(session_preset="RTH", eod_flat=None)
+    assert gm_override.eod_flat_min is None
+
+    for bad_kwargs in (
+        {"entry_start": "09:30", "entry_start_min": 570},
+        {"entry_start": "25:00"},
+        {"entry_end": "09:60"},
+        {"eod_flat": "not_a_time"},
+        {"session_preset": "UNKNOWN_PRESET"},
+    ):
+        with pytest.raises(ValueError):
+            GrammarModel(**bad_kwargs)
+
+    rc = RunConfig(
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv")),
+        grammar=GrammarModel(session_preset="NY_AM"),
+        islands=IslandsModel(
+            enabled=True,
+            islands=[
+                IslandSpecModel(name="a", grammar={"entry_start": "10:00", "entry_end": "14:00"}),
+                IslandSpecModel(name="b"),
+            ],
+        ),
+    )
+    d = rc.to_rust_evolution_dict(ROOT / "configs" / "instruments.yaml")
+    assert "session_preset" not in d["grammar"]
+    assert d["grammar"]["entry_start_min"] == 570
+    assert d["islands"]["islands"][0]["grammar"]["entry_start_min"] == 600
+    assert d["islands"]["islands"][0]["grammar"]["entry_end_min"] == 840
+
+
+def test_strict_yaml_validation_rejects_typos_and_bad_values(tmp_path: Path):
+    from pydantic import ValidationError
+    from genetrader.config import (
+        DataConfig,
+        EvolutionModel,
+        GrammarModel,
+        RunConfig,
+        ScalarWeightModel,
+        validate_run_config_environment,
+    )
+
+    with pytest.raises(ValidationError):
+        EvolutionModel(crossover_prop=0.75)  # misspelled key
+
+    with pytest.raises(ValidationError):
+        ScalarWeightModel(metric="bogus_metric", weight=1.0)
+
+    with pytest.raises(ValidationError):
+        GrammarModel(sl_ticks_range=(100, 10))
+
+    with pytest.raises(ValidationError):
+        EvolutionModel(population_size=10, elite_count=10)
+
+    bad_ind_cfg = RunConfig(
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv")),
+        grammar=GrammarModel(enabled_indicators=["Close", "NotAnIndicator"]),
+    )
+    with pytest.raises(ValueError, match="enabled_indicators"):
+        validate_run_config_environment(bad_ind_cfg, check_csv=False, instruments_yaml=ROOT / "configs" / "instruments.yaml")
+
+    missing_csv_cfg = RunConfig(
+        data=DataConfig(csv_path=str(tmp_path / "does_not_exist.csv")),
+    )
+    with pytest.raises(FileNotFoundError):
+        validate_run_config_environment(missing_csv_cfg, check_csv=True, instruments_yaml=ROOT / "configs" / "instruments.yaml")
+
+    ok_cfg = load_run_config(ROOT / "configs" / "mnq_60m_quick.yaml")
+    meta = validate_run_config_environment(ok_cfg, check_csv=False, instruments_yaml=ROOT / "configs" / "instruments.yaml")
+    assert meta["instrument"] == "MNQ"

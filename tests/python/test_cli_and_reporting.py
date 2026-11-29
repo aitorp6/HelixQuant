@@ -285,3 +285,60 @@ def test_subplot_legends_do_not_overlap_titles():
         assert fig.layout.legend.xanchor == "right"
         assert fig.layout.legend.yanchor == "bottom"
         assert fig.layout.legend.y >= 1.14
+
+
+def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    from typer.testing import CliRunner
+    from genetrader.cli import app
+    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from genetrader.runner import run_experiment
+
+    cli_runner = CliRunner()
+
+    res_ok = cli_runner.invoke(
+        app,
+        ["validate", str(ROOT / "configs" / "mnq_60m_quick.yaml"), "--skip-csv"],
+    )
+    assert res_ok.exit_code == 0
+    assert "Validación OK" in res_ok.stdout
+
+    bad_yaml = tmp_path / "bad_typo.yaml"
+    bad_yaml.write_text(
+        "experiment_name: bad\n"
+        "unknown_top_key: 123\n"
+        "data:\n"
+        "  csv_path: data/MNQ_PriceData_60min.csv\n",
+        encoding="utf-8",
+    )
+    res_bad = cli_runner.invoke(app, ["validate", str(bad_yaml), "--skip-csv"])
+    assert res_bad.exit_code == 1
+    assert "unknown_top_key" in res_bad.stdout
+    assert "Traceback" not in res_bad.stdout
+
+    res_run_bad = cli_runner.invoke(app, ["run", str(bad_yaml)])
+    assert res_run_bad.exit_code == 1
+    assert "Traceback" not in res_run_bad.stdout
+
+    cfg = RunConfig(
+        experiment_name="cli_browse",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_PriceData_60min.csv"), train_pct=0.6, val_pct=0.2),
+        evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        top_n_strategies=1,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(cfg)
+
+    res_runs = cli_runner.invoke(app, ["runs", "--dir", str(tmp_path / "runs"), "--sort", "sharpe"])
+    assert res_runs.exit_code == 0
+    assert run_dir.name in res_runs.stdout
+
+    res_show = cli_runner.invoke(app, ["show", str(run_dir), "--rank", "1"])
+    assert res_show.exit_code == 0
+    assert "Rank #1" in res_show.stdout
+    assert "Entry Long" in res_show.stdout or "Entry Short" in res_show.stdout

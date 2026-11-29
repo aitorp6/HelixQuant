@@ -144,9 +144,10 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 | `max_shift` | `int` (`3`) | Maximum bar shift `[0..max_shift]` for indicator references |
 | `allow_exit_rules` | `bool` (`false`) | Also evolve signal-based `exit_long` / `exit_short` trees |
 | `direction` | `"LongOnly" \| "ShortOnly" \| "LongShort" \| "LongShortSymmetric"` | Allowed trading direction (`"LongShort"` evolves independent trees; `"LongShortSymmetric"` evolves Long rules and mirrors Short rules semantically) |
-| `entry_start_min` | `int` (`0`) | Entry window start in minutes from midnight (`HH * 60 + MM`, e.g., `570 = 09:30`) |
-| `entry_end_min` | `int` (`1439`) | Entry window end in minutes from midnight (`945 = 15:45`). Overnight windows supported when `start > end`. |
-| `eod_flat_min` | `int \| null` (`null`) | Forced intraday close minute (e.g., `960 = 16:00`). `null` allows overnight holds. |
+| `session_preset` | `str \| null` (`null`) | Optional preset: `"RTH"` (`09:30–15:45`, flat `16:00`), `"ETH"`, `"NY_AM"`, `"LONDON"`, `"FULL_DAY"` |
+| `entry_start_min` / `entry_start` | `int \| "HH:MM"` (`0`) | Entry window start in minutes (`570`) or `"HH:MM"` string (`"09:30"`) |
+| `entry_end_min` / `entry_end` | `int \| "HH:MM"` (`1439`) | Entry window end in minutes (`945`) or `"HH:MM"` string (`"15:45"`). Overnight windows supported when `start > end`. |
+| `eod_flat_min` / `eod_flat` | `int \| "HH:MM" \| null` (`null`) | Forced intraday close in minutes (`960`) or `"HH:MM"` (`"16:00"`). `null` allows overnight holds. |
 | `allowed_days_mask` | `int` (`127`) | 7-bit mask: Mon=`1`, Tue=`2`, Wed=`4`, Thu=`8`, Fri=`16`, Sat=`32`, Sun=`64` (`31` = Mon–Fri, `127` = all days) |
 | `sl_ticks_range` | `[int, int]` (`[8, 80]`) | Min/max Stop Loss ticks when using tick stops |
 | `tp_ticks_range` | `[int, int]` (`[12, 160]`) | Min/max Take Profit ticks when using tick targets |
