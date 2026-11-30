@@ -24,6 +24,16 @@ VALID_FITNESS_METRICS = frozenset(
         "node_count",
         "trade_count",
         "ulcer_index",
+        "martin_ratio",
+        "lake_ratio",
+        "recovery_factor",
+        "k_ratio",
+        "omega_ratio",
+        "tail_ratio",
+        "max_dd_duration_days",
+        "monthly_win_rate",
+        "directional_balance",
+        "payoff_ratio",
     }
 )
 

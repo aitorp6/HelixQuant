@@ -119,6 +119,27 @@ def test_top_n_strategies_validation():
         RunConfig(data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"), top_n_max_correlation=1.2)
 
 
+def test_extended_fitness_metrics_accepted():
+    from helixquant.config import FitnessModel, ScalarWeightModel
+
+    new_metrics = [
+        "martin_ratio",
+        "lake_ratio",
+        "recovery_factor",
+        "k_ratio",
+        "omega_ratio",
+        "tail_ratio",
+        "max_dd_duration_days",
+        "monthly_win_rate",
+        "directional_balance",
+        "payoff_ratio",
+    ]
+    fm = FitnessModel(
+        scalar_weights=[ScalarWeightModel(metric=m, weight=0.1) for m in new_metrics]
+    )
+    assert len(fm.scalar_weights) == len(new_metrics)
+
+
 def test_random_seed_parsing_and_resolution():
     from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig
 

@@ -66,6 +66,26 @@ pub struct BacktestMetrics {
     pub sqn: f64,
     pub equity_r2: f64,
     pub ulcer_index: f64,
+    #[serde(default)]
+    pub martin_ratio: f64,
+    #[serde(default)]
+    pub lake_ratio: f64,
+    #[serde(default)]
+    pub recovery_factor: f64,
+    #[serde(default)]
+    pub k_ratio: f64,
+    #[serde(default)]
+    pub omega_ratio: f64,
+    #[serde(default)]
+    pub tail_ratio: f64,
+    #[serde(default)]
+    pub max_dd_duration_days: u32,
+    #[serde(default)]
+    pub monthly_win_rate: f64,
+    #[serde(default)]
+    pub directional_balance: f64,
+    #[serde(default)]
+    pub payoff_ratio: f64,
     pub avg_bars_in_trade: f64,
     pub long_trades: usize,
     pub long_net_profit: f64,
@@ -163,10 +183,47 @@ impl Default for TradeStatsAccum {
     }
 }
 
+fn year_month_from_unix(ts: i64) -> (i32, u32) {
+    // Howard Hinnant's civil-from-days algorithm (UTC)
+    let z = ts.div_euclid(86_400) + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = (y + if m <= 2 { 1 } else { 0 }) as i32;
+    (year, m as u32)
+}
+
+fn percentile_sorted(sorted: &[f64], p: f64) -> f64 {
+    if sorted.is_empty() {
+        return 0.0;
+    }
+    let idx = ((sorted.len() - 1) as f64) * p.clamp(0.0, 1.0);
+    let lo = idx.floor() as usize;
+    let hi = idx.ceil() as usize;
+    if lo == hi {
+        sorted[lo]
+    } else {
+        sorted[lo] * (1.0 - (idx - lo as f64)) + sorted[hi] * (idx - lo as f64)
+    }
+}
+
 pub fn compute_metrics(
     initial_capital: f64,
     accum: &TradeStatsAccum,
     daily_equities: &[f64],
+) -> BacktestMetrics {
+    compute_metrics_with_timestamps(initial_capital, accum, daily_equities, &[])
+}
+
+pub fn compute_metrics_with_timestamps(
+    initial_capital: f64,
+    accum: &TradeStatsAccum,
+    daily_equities: &[f64],
+    daily_timestamps: &[i64],
 ) -> BacktestMetrics {
     let n = accum.total_trades;
     let profit_factor = if accum.gross_loss > 1e-12 {
@@ -204,19 +261,29 @@ pub fn compute_metrics(
         0.0
     };
 
-    // Drawdown, Ulcer index, R^2 and daily return metrics
+    // Drawdown, Ulcer index, Lake ratio, DD duration, R^2, K-Ratio and daily return metrics
     let mut peak = initial_capital;
     let mut max_dd_usd = 0.0f64;
     let mut max_dd_pct = 0.0f64;
     let mut sum_dd_pct_sq = 0.0f64;
+    let mut sum_dd_usd = 0.0f64;
+    let mut sum_eq = 0.0f64;
+    let mut cur_dd_days = 0u32;
+    let mut max_dd_duration_days = 0u32;
     let d_len = daily_equities.len();
 
     let mut daily_rets = Vec::with_capacity(d_len);
     let mut prev_eq = initial_capital;
 
     for &eq in daily_equities {
-        if eq > peak {
+        if eq >= peak {
             peak = eq;
+            cur_dd_days = 0;
+        } else {
+            cur_dd_days += 1;
+            if cur_dd_days > max_dd_duration_days {
+                max_dd_duration_days = cur_dd_days;
+            }
         }
         let dd_usd = (peak - eq).max(0.0);
         let dd_pct = if peak > 1e-12 { (dd_usd / peak) * 100.0 } else { 0.0 };
@@ -227,6 +294,8 @@ pub fn compute_metrics(
             max_dd_pct = dd_pct;
         }
         sum_dd_pct_sq += dd_pct * dd_pct;
+        sum_dd_usd += dd_usd;
+        sum_eq += eq.max(0.0);
 
         let ret = if prev_eq > 1e-12 { (eq - prev_eq) / prev_eq } else { 0.0 };
         daily_rets.push(ret);
@@ -235,6 +304,11 @@ pub fn compute_metrics(
 
     let ulcer_index = if d_len > 0 {
         (sum_dd_pct_sq / d_len as f64).sqrt()
+    } else {
+        0.0
+    };
+    let lake_ratio = if sum_eq > 1e-12 {
+        (sum_dd_usd / sum_eq).clamp(0.0, 1.0)
     } else {
         0.0
     };
@@ -282,9 +356,112 @@ pub fn compute_metrics(
     } else {
         0.0
     };
+    let martin_ratio = if ulcer_index > 1e-6 {
+        cagr_pct / ulcer_index
+    } else if cagr_pct > 0.0 {
+        10.0
+    } else {
+        0.0
+    };
+    let recovery_factor = if max_dd_usd > 1e-6 {
+        accum.net_profit / max_dd_usd
+    } else if accum.net_profit > 0.0 {
+        10.0
+    } else {
+        0.0
+    };
+    let payoff_ratio = if avg_loss > 1e-12 {
+        avg_win / avg_loss
+    } else if avg_win > 0.0 {
+        10.0
+    } else {
+        0.0
+    };
+    let directional_balance = if accum.long_trades > 0
+        && accum.short_trades > 0
+        && accum.long_net_profit > 0.0
+        && accum.short_net_profit > 0.0
+    {
+        let total_abs = accum.long_net_profit.abs() + accum.short_net_profit.abs();
+        if total_abs > 1e-12 {
+            (1.0 - (accum.long_net_profit - accum.short_net_profit).abs() / total_abs)
+                .clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    };
 
-    // R^2 of daily equity curve against linear trend
-    let equity_r2 = if d_len >= 3 {
+    let (omega_ratio, tail_ratio) = if !daily_rets.is_empty() {
+        let gains: f64 = daily_rets.iter().map(|&r| r.max(0.0)).sum();
+        let losses: f64 = daily_rets.iter().map(|&r| (-r).max(0.0)).sum();
+        let omega = if losses > 1e-12 {
+            (gains / losses).min(10.0)
+        } else if gains > 0.0 {
+            10.0
+        } else {
+            0.0
+        };
+        let mut sorted_rets = daily_rets.clone();
+        sorted_rets.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        let p95 = percentile_sorted(&sorted_rets, 0.95);
+        let p5 = percentile_sorted(&sorted_rets, 0.05);
+        let tail = if p5.abs() > 1e-12 {
+            (p95.max(0.0) / p5.abs()).min(10.0)
+        } else if p95 > 0.0 {
+            10.0
+        } else {
+            0.0
+        };
+        (omega, tail)
+    } else {
+        (0.0, 0.0)
+    };
+
+    let monthly_win_rate = if daily_timestamps.len() == d_len && d_len > 0 {
+        let mut months: Vec<((i32, u32), f64)> = Vec::new();
+        let mut prev_month_end_eq = initial_capital;
+        let mut cur_ym: Option<(i32, u32)> = None;
+        let mut last_eq = initial_capital;
+        for idx in 0..d_len {
+            let ts = daily_timestamps[idx];
+            if ts <= 0 {
+                continue;
+            }
+            let ym = year_month_from_unix(ts);
+            let eq = daily_equities[idx];
+            match cur_ym {
+                None => {
+                    cur_ym = Some(ym);
+                    last_eq = eq;
+                }
+                Some(prev_ym) if prev_ym != ym => {
+                    months.push((prev_ym, last_eq - prev_month_end_eq));
+                    prev_month_end_eq = last_eq;
+                    cur_ym = Some(ym);
+                    last_eq = eq;
+                }
+                Some(_) => {
+                    last_eq = eq;
+                }
+            }
+        }
+        if let Some(ym) = cur_ym {
+            months.push((ym, last_eq - prev_month_end_eq));
+        }
+        if months.is_empty() {
+            0.0
+        } else {
+            let wins = months.iter().filter(|(_, pnl)| *pnl > 0.0).count();
+            wins as f64 / months.len() as f64
+        }
+    } else {
+        0.0
+    };
+
+    // R^2 and K-Ratio of daily equity curve against linear trend
+    let (equity_r2, k_ratio) = if d_len >= 3 {
         let m = d_len as f64;
         let mean_x = (m - 1.0) / 2.0;
         let mean_y = daily_equities.iter().sum::<f64>() / m;
@@ -298,15 +475,38 @@ pub fn compute_metrics(
             syy += dy * dy;
             sxy += dx * dy;
         }
-        if sxx > 1e-12 && syy > 1e-12 {
+        let r2 = if sxx > 1e-12 && syy > 1e-12 {
             let r = sxy / (sxx * syy).sqrt();
-            let r2 = (r * r).clamp(0.0, 1.0);
-            if sxy >= 0.0 { r2 } else { 0.0 }
+            let v = (r * r).clamp(0.0, 1.0);
+            if sxy >= 0.0 { v } else { 0.0 }
         } else {
             0.0
-        }
+        };
+        let k = if sxx > 1e-12 {
+            let slope = sxy / sxx;
+            let intercept = mean_y - slope * mean_x;
+            let rss: f64 = daily_equities
+                .iter()
+                .enumerate()
+                .map(|(idx, &y)| {
+                    let resid = y - (intercept + slope * (idx as f64));
+                    resid * resid
+                })
+                .sum();
+            let se_slope = ((rss / (m - 2.0)).max(0.0) / sxx).sqrt();
+            if se_slope > 1e-12 {
+                (slope / (se_slope * m.sqrt())).clamp(-10.0, 10.0)
+            } else if slope > 0.0 {
+                10.0
+            } else {
+                0.0
+            }
+        } else {
+            0.0
+        };
+        (r2, k)
     } else {
-        0.0
+        (0.0, 0.0)
     };
 
     let long_win_rate = if accum.long_trades > 0 {
@@ -340,6 +540,16 @@ pub fn compute_metrics(
         sqn,
         equity_r2,
         ulcer_index,
+        martin_ratio,
+        lake_ratio,
+        recovery_factor,
+        k_ratio,
+        omega_ratio,
+        tail_ratio,
+        max_dd_duration_days,
+        monthly_win_rate,
+        directional_balance,
+        payoff_ratio,
         avg_bars_in_trade,
         long_trades: accum.long_trades,
         long_net_profit: accum.long_net_profit,

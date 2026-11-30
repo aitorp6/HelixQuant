@@ -23,7 +23,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Multiple Intraday Windows:** Allow a list of active entry windows per day (e.g., `["09:30-11:30", "14:00-15:45"]`) to skip low-liquidity lunch chop.
 
 ### Additional Optimizer & Fitness Metrics
-- [ ] **Risk-Adjusted & Drawdown Metrics:**
+- [x] **Risk-Adjusted & Drawdown Metrics:**
   - `ulcer_index` & `martin_ratio` (Ulcer Performance Index)
   - `lake_ratio` (drawdown area vs. total equity area)
   - `recovery_factor` (`net_profit / max_dd_usd`)
@@ -31,11 +31,11 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - `k_ratio` (equity curve slope consistency)
   - `omega_ratio` & `tail_ratio` (95th gain / 5th loss percentile)
   - `max_dd_duration_days` (longest underwater / stagnation period)
-- [ ] **Consistency & Balance Metrics:**
+- [x] **Consistency & Balance Metrics:**
   - `monthly_win_rate` (% of profitable calendar months)
   - `directional_balance` (penalizes strategies in `LongShort` where profits come almost entirely from one side)
   - `payoff_ratio` (`avg_win / avg_loss`)
-  - Soft penalties or bounds for annualized trade frequency and outlier-trade dependency (e.g., PnL excluding top 3–5 trades)
+- [ ] **Trade-Frequency & Outlier-Dependency Penalties:** Soft penalties or bounds for annualized trade frequency and outlier-trade dependency (e.g., PnL excluding top 3–5 trades).
 
 ### Graphical User Interface (Streamlit)
 - [ ] **Visual YAML Config Builder:** Interactive sidebar/forms to configure instruments, session hours (`HH:MM`), indicator subsets, island topologies, fitness weights, and fresh-blood parameters without manually editing YAML.
@@ -56,6 +56,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - **Deflated Sharpe Ratio (DSR)** and **Probabilistic Sharpe Ratio (PSR)** adjusted for `total_evaluations`.
   - **Combinatorial Purged Cross-Validation (CPCV)** and **Probability of Backtest Overfitting (PBO)**.
   - **Random-Entry & Noise-Bar Benchmarks:** Compare evolved strategies against random entries using the same SL/TP/session structure and shuffled-return synthetic bars.
+  - **Buy & Hold (Risk-Adjusted) & Directional Random-Entry Benchmarks:** Overlay Buy & Hold Sharpe/Calmar/Return-on-Exposure in reports for Long/All strategies (with optional soft fitness penalty), and benchmark ShortOnly strategies against same-direction random entries (same SL/TP/session/trade count) rather than Sell & Hold.
 - [ ] **Synthetic Market Data Generator & Multi-Period Validation (Rust):**
   - Integrate a Rust-based synthetic OHLCV curve generator (from user-provided Rust code) exposed via CLI/PyO3, with persistence to disk so generated synthetic datasets can be saved and reused across runs.
   - Validate evolved strategies across **IS, OOS (Val), and Test** periods on the saved synthetic curve ensemble, comparing real Test/OOS performance against the synthetic distribution (mean, median, percentiles) as an acceptance/robustness criterion.
@@ -89,7 +90,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 
 ## Portfolio, Exporters & Workflow UX
 
-- [ ] **Multi-Strategy Portfolio Builder:** Combine uncorrelated Top-N strategies across islands or instruments (`MES` + `MNQ`) with a daily PnL correlation matrix, combined equity/drawdown curve, and risk-parity/equal weights.
+- [ ] **Multi-Strategy Portfolio Builder (`helixquant portfolio`):** CLI command to select Top-N strategies from one or multiple runs inside `runs/` (across islands or instruments like `MES` + `MNQ`) and build a combined portfolio with a daily PnL correlation matrix, combined equity/drawdown curve, equal or risk-parity contract weights, and a unified HTML report.
 - [ ] **Additional Code Exporters:**
   - TradingView **Pine Script** (v5/v6)
   - MultiCharts / TradeStation **EasyLanguage / PowerLanguage**

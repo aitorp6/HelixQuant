@@ -22,6 +22,16 @@ Use any of the following snake_case names inside `fitness.scalar_weights` or `fi
 | `node_count` | Total AST nodes across active entry/exit trees | Unclamped |
 | `trade_count` | Total closed trades (`total_trades`) | Unclamped |
 | `ulcer_index` | Root-mean-square of daily percentage drawdowns | Unclamped |
+| `martin_ratio` | Ulcer Performance Index: annualized CAGR % divided by `ulcer_index` | `[-5.0, 10.0]` |
+| `lake_ratio` | Underwater drawdown area divided by total daily equity area (`0.0..1.0`) | Unclamped |
+| `recovery_factor` | `net_profit / max_drawdown_usd` | `[-5.0, 10.0]` |
+| `k_ratio` | Kestner equity slope consistency: $\text{slope} / (\text{SE}_{\text{slope}} \sqrt{N})$ | `[-5.0, 10.0]` |
+| `omega_ratio` | Ratio of positive daily return sum to absolute negative daily return sum | `[0.0, 10.0]` |
+| `tail_ratio` | 95th percentile daily return divided by absolute 5th percentile | `[0.0, 10.0]` |
+| `max_dd_duration_days` | Longest consecutive underwater period in trading days | Unclamped |
+| `monthly_win_rate` | Fraction of profitable calendar months (`0.0..1.0`) | Unclamped |
+| `directional_balance` | Long vs. Short net profit balance in `[0.0, 1.0]` (`0.0` if single-sided or losing on one side) | Unclamped |
+| `payoff_ratio` | `avg_win / avg_loss` | `[0.0, 10.0]` |
 
 ---
 

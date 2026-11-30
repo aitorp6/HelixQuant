@@ -500,6 +500,15 @@ mod tests {
             assert!(m.sqn.is_finite());
             assert!(m.equity_r2.is_finite());
             assert!(m.ulcer_index.is_finite());
+            assert!(m.martin_ratio.is_finite());
+            assert!(m.lake_ratio.is_finite());
+            assert!(m.recovery_factor.is_finite());
+            assert!(m.k_ratio.is_finite());
+            assert!(m.omega_ratio.is_finite());
+            assert!(m.tail_ratio.is_finite());
+            assert!(m.monthly_win_rate.is_finite());
+            assert!(m.directional_balance.is_finite());
+            assert!(m.payoff_ratio.is_finite());
         };
 
         // 0 trades, zero-variance daily equity
@@ -542,5 +551,42 @@ mod tests {
         assert_eq!(m_loss.win_rate, 0.0);
         assert_eq!(m_loss.equity_r2, 0.0);
         assert!(m_loss.max_drawdown_usd >= 250.0 - 1e-9);
+    }
+
+    #[test]
+    fn test_extended_risk_and_consistency_metrics() {
+        use super::metrics::{compute_metrics_with_timestamps, TradeStatsAccum};
+
+        let mut accum = TradeStatsAccum::new();
+        accum.push(TradeSide::Long, 300.0, 2);
+        accum.push(TradeSide::Short, 300.0, 2);
+        accum.push(TradeSide::Long, -150.0, 2);
+        // Net = 450, Long net = 150, Short net = 300
+        // avg_win = 300, avg_loss = 150 -> payoff_ratio = 2.0
+        // directional_balance = 1 - |150 - 300| / 450 = 1 - 150/450 = 2/3
+
+        // 4 days spanning 2 months: Jan 2024 (1704153600, 1704240000) -> +200
+        // Feb 2024 (1706832000, 1706918400) -> dip then recover (+250)
+        // Daily equities: 10200, 10200 (Jan +200), 9900 (underwater day 1, dd=300), 10450 (Feb +250)
+        let eqs = [10_200.0, 10_200.0, 9_900.0, 10_450.0];
+        let ts = [1_704_153_600, 1_704_240_000, 1_706_832_000, 1_706_918_400];
+        let m = compute_metrics_with_timestamps(10_000.0, &accum, &eqs, &ts);
+
+        assert!((m.payoff_ratio - 2.0).abs() < 1e-9);
+        assert!((m.recovery_factor - (450.0 / 300.0)).abs() < 1e-9);
+        assert!((m.directional_balance - (2.0 / 3.0)).abs() < 1e-9);
+        assert_eq!(m.max_dd_duration_days, 1);
+        assert!((m.monthly_win_rate - 1.0).abs() < 1e-9);
+        assert!(m.lake_ratio > 0.0 && m.lake_ratio < 0.05);
+        assert!(m.omega_ratio > 1.0);
+        assert!(m.tail_ratio > 0.0);
+        assert!(m.martin_ratio > 0.0);
+        assert!(m.k_ratio.is_finite());
+
+        // Single-sided strategy has directional_balance == 0.0
+        let mut accum_long = TradeStatsAccum::new();
+        accum_long.push(TradeSide::Long, 200.0, 2);
+        let m_long = compute_metrics_with_timestamps(10_000.0, &accum_long, &[10_200.0], &[1_704_153_600]);
+        assert_eq!(m_long.directional_balance, 0.0);
     }
 }

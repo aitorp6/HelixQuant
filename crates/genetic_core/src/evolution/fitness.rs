@@ -18,6 +18,16 @@ pub enum MetricName {
     NodeCount,
     TradeCount,
     UlcerIndex,
+    MartinRatio,
+    LakeRatio,
+    RecoveryFactor,
+    KRatio,
+    OmegaRatio,
+    TailRatio,
+    MaxDdDurationDays,
+    MonthlyWinRate,
+    DirectionalBalance,
+    PayoffRatio,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -113,6 +123,16 @@ pub fn extract_metric(metrics: &BacktestMetrics, node_count: usize, name: Metric
         MetricName::NodeCount => node_count as f64,
         MetricName::TradeCount => metrics.total_trades as f64,
         MetricName::UlcerIndex => metrics.ulcer_index,
+        MetricName::MartinRatio => metrics.martin_ratio.clamp(-5.0, 10.0),
+        MetricName::LakeRatio => metrics.lake_ratio,
+        MetricName::RecoveryFactor => metrics.recovery_factor.clamp(-5.0, 10.0),
+        MetricName::KRatio => metrics.k_ratio.clamp(-5.0, 10.0),
+        MetricName::OmegaRatio => metrics.omega_ratio.clamp(0.0, 10.0),
+        MetricName::TailRatio => metrics.tail_ratio.clamp(0.0, 10.0),
+        MetricName::MaxDdDurationDays => metrics.max_dd_duration_days as f64,
+        MetricName::MonthlyWinRate => metrics.monthly_win_rate,
+        MetricName::DirectionalBalance => metrics.directional_balance,
+        MetricName::PayoffRatio => metrics.payoff_ratio.clamp(0.0, 10.0),
     }
 }
 

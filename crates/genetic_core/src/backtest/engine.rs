@@ -1,6 +1,6 @@
 use crate::backtest::metrics::{
-    compute_metrics, BacktestResult, EquityPoint, ExitReason, TradeRecord, TradeSide,
-    TradeStatsAccum,
+    compute_metrics, compute_metrics_with_timestamps, BacktestResult, EquityPoint, ExitReason,
+    TradeRecord, TradeSide, TradeStatsAccum,
 };
 use crate::config::InstrumentSpec;
 use crate::data::MarketData;
@@ -107,6 +107,7 @@ pub fn run_backtest(
     let n = data.len();
     let total_days = data.day_index.last().map(|&d| d as usize + 1).unwrap_or(0);
     let mut daily_equities = vec![config.initial_capital; total_days];
+    let mut daily_timestamps = vec![0i64; total_days];
     let mut accum = TradeStatsAccum::new();
     let mut trades = if config.record_trades { Vec::with_capacity(256) } else { Vec::new() };
     let mut equity_curve = if config.record_equity { Vec::with_capacity(total_days) } else { Vec::new() };
@@ -537,6 +538,7 @@ pub fn run_backtest(
             let d_idx = data.day_index[i] as usize;
             if d_idx < daily_equities.len() {
                 daily_equities[d_idx] = eq;
+                daily_timestamps[d_idx] = data.timestamps[i];
             }
             if config.record_equity {
                 equity_curve.push(EquityPoint {
@@ -549,7 +551,12 @@ pub fn run_backtest(
         }
     }
 
-    let metrics = compute_metrics(config.initial_capital, &accum, &daily_equities);
+    let metrics = compute_metrics_with_timestamps(
+        config.initial_capital,
+        &accum,
+        &daily_equities,
+        &daily_timestamps,
+    );
     Ok(BacktestResult {
         metrics,
         trades,
