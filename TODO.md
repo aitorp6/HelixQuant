@@ -117,7 +117,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 ## Diagnostics, Strategy Registry & Live Lifecycle
 
 - [ ] **Regime-Stratified Performance Diagnostics:** Automatically break down PnL, Win Rate, and Sharpe by volatility regime (Low/Mid/High ATR) and trend regime (Trending vs. Ranging ADX).
-- [ ] **Indicator & Gene Importance Report:** Aggregate indicator, operator, and stop-type frequencies across the Hall of Fame to reveal which signals consistently drive edge.
+- [x] **Indicator & Gene Importance Report:** Aggregate indicator, operator, and stop-type frequencies across the Hall of Fame to reveal which signals consistently drive edge.
 - [ ] **SQLite / DuckDB Strategy Registry:** Persistent catalog of evolved strategies across all runs with tags, notes, and lifecycle states (`candidate`, `incubating`, `paper`, `live`, `retired`).
 - [ ] **Live / Paper vs. Backtest Drift Monitor:** Import NinjaTrader 8 / broker execution logs and compare actual fills, slippage, and PnL against theoretical HelixQuant backtest execution over the same dates.
 - [ ] **Overnight Batch Runner & Notifications (`helixquant batch`):** Queue multiple configs or random seeds sequentially overnight and send completion summaries via Telegram, Discord, or Webhook.

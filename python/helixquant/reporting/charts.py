@@ -8,7 +8,10 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from helixquant.reporting.stats import compute_directional_equity_series
+from helixquant.reporting.stats import (
+    compute_directional_equity_series,
+    compute_gene_importance,
+)
 
 
 def build_evolution_chart(history: list[dict[str, Any]]) -> go.Figure:
@@ -544,4 +547,95 @@ def build_top_strategies_comparison_chart(top_strategies: list[dict[str, Any]]) 
         height=420,
         legend=dict(orientation="h", y=1.10),
     )
+    return fig
+
+
+def build_gene_importance_chart(hall_of_fame: list[dict[str, Any]]) -> go.Figure | None:
+    imp = compute_gene_importance(hall_of_fame)
+    if imp["total_strategies"] == 0 or not imp["indicators"]:
+        return None
+
+    fig = make_subplots(
+        rows=1,
+        cols=3,
+        subplot_titles=(
+            f"Top Indicators in HoF (n={imp['total_strategies']})",
+            "AST Operators Share (%)",
+            "Risk & Stop Genes (% of HoF)",
+        ),
+        horizontal_spacing=0.14,
+    )
+
+    top_inds = list(reversed(imp["indicators"][:12]))
+    fig.add_trace(
+        go.Bar(
+            y=[r["name"] for r in top_inds],
+            x=[r["strategy_pct"] for r in top_inds],
+            orientation="h",
+            name="Indicators",
+            marker_color="#1f77b4",
+            text=[f"{r['strategy_pct']:.0f}%" for r in top_inds],
+            textposition="auto",
+            customdata=[
+                [r["strategy_count"], r["total_occurrences"], r["avg_fitness"]]
+                for r in top_inds
+            ],
+            hovertemplate=(
+                "<b>%{y}</b><br>HoF Presence: %{x:.1f}% (%{customdata[0]} strats)"
+                "<br>Total AST Nodes: %{customdata[1]}"
+                "<br>Avg Fitness: %{customdata[2]:.3f}<extra></extra>"
+            ),
+            showlegend=False,
+        ),
+        row=1,
+        col=1,
+    )
+
+    ops = list(reversed(imp["operators"][:10]))
+    if ops:
+        fig.add_trace(
+            go.Bar(
+                y=[r["name"] for r in ops],
+                x=[r["pct"] for r in ops],
+                orientation="h",
+                name="Operators",
+                marker_color="#ff7f0e",
+                text=[f"{r['pct']:.0f}%" for r in ops],
+                textposition="auto",
+                customdata=[r["count"] for r in ops],
+                hovertemplate="<b>%{y}</b><br>Share: %{x:.1f}% (%{customdata} uses)<extra></extra>",
+                showlegend=False,
+            ),
+            row=1,
+            col=2,
+        )
+
+    rgenes = list(reversed(imp["risk_genes"][:10]))
+    if rgenes:
+        fig.add_trace(
+            go.Bar(
+                y=[r["name"] for r in rgenes],
+                x=[r["pct"] for r in rgenes],
+                orientation="h",
+                name="Risk Genes",
+                marker_color="#2ca02c",
+                text=[f"{r['pct']:.0f}%" for r in rgenes],
+                textposition="auto",
+                customdata=[r["count"] for r in rgenes],
+                hovertemplate="<b>%{y}</b><br>HoF Presence: %{x:.1f}% (%{customdata} strats)<extra></extra>",
+                showlegend=False,
+            ),
+            row=1,
+            col=3,
+        )
+
+    fig.update_layout(
+        title=dict(text="Indicator & Gene Importance Across Hall of Fame", x=0.01, y=0.96),
+        template="plotly_white",
+        height=440,
+        margin=dict(t=95, b=50, l=90, r=30),
+    )
+    fig.update_xaxes(title_text="% of HoF", range=[0, 105], row=1, col=1)
+    fig.update_xaxes(title_text="% of AST Ops", range=[0, 105], row=1, col=2)
+    fig.update_xaxes(title_text="% of HoF", range=[0, 105], row=1, col=3)
     return fig

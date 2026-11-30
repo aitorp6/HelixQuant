@@ -190,3 +190,167 @@ def extract_extreme_trades(
     winners = [t for t in by_pnl if float(t.get("net_pnl", 0.0)) > 0][:top_n]
     losers = [t for t in reversed(by_pnl) if float(t.get("net_pnl", 0.0)) < 0][:top_n]
     return winners, losers
+
+
+def _walk_bool_expr(
+    expr: dict[str, Any] | None,
+    ind_counts: dict[str, int],
+    op_counts: dict[str, int],
+) -> None:
+    if not isinstance(expr, dict):
+        return
+    if "And" in expr:
+        op_counts["And"] = op_counts.get("And", 0) + 1
+        a, b = expr["And"]
+        _walk_bool_expr(a, ind_counts, op_counts)
+        _walk_bool_expr(b, ind_counts, op_counts)
+    elif "Or" in expr:
+        op_counts["Or"] = op_counts.get("Or", 0) + 1
+        a, b = expr["Or"]
+        _walk_bool_expr(a, ind_counts, op_counts)
+        _walk_bool_expr(b, ind_counts, op_counts)
+    elif "Not" in expr:
+        op_counts["Not"] = op_counts.get("Not", 0) + 1
+        _walk_bool_expr(expr["Not"], ind_counts, op_counts)
+    elif "Cmp" in expr:
+        c = expr["Cmp"]
+        op = str(c.get("op", "Cmp"))
+        op_counts[op] = op_counts.get(op, 0) + 1
+        left = c.get("left") or {}
+        if "indicator" in left:
+            name = str(left["indicator"])
+            ind_counts[name] = ind_counts.get(name, 0) + 1
+        right = c.get("right") or {}
+        if isinstance(right, dict) and "Series" in right:
+            rname = str(right["Series"].get("indicator", ""))
+            if rname:
+                ind_counts[rname] = ind_counts.get(rname, 0) + 1
+    elif "Cross" in expr:
+        c = expr["Cross"]
+        direction = str(c.get("dir", "Cross"))
+        op_name = f"Cross{direction}"
+        op_counts[op_name] = op_counts.get(op_name, 0) + 1
+        left = c.get("left") or {}
+        if "indicator" in left:
+            name = str(left["indicator"])
+            ind_counts[name] = ind_counts.get(name, 0) + 1
+        right = c.get("right") or {}
+        if isinstance(right, dict) and "Series" in right:
+            rname = str(right["Series"].get("indicator", ""))
+            if rname:
+                ind_counts[rname] = ind_counts.get(rname, 0) + 1
+    elif "Rising" in expr:
+        op_counts["Rising"] = op_counts.get("Rising", 0) + 1
+        s = expr["Rising"].get("series") or {}
+        if "indicator" in s:
+            name = str(s["indicator"])
+            ind_counts[name] = ind_counts.get(name, 0) + 1
+    elif "Falling" in expr:
+        op_counts["Falling"] = op_counts.get("Falling", 0) + 1
+        s = expr["Falling"].get("series") or {}
+        if "indicator" in s:
+            name = str(s["indicator"])
+            ind_counts[name] = ind_counts.get(name, 0) + 1
+
+
+def _stop_kind(spec: Any) -> str:
+    if spec == "None" or spec is None:
+        return "None"
+    if isinstance(spec, dict) and spec:
+        return str(next(iter(spec.keys())))
+    return str(spec)
+
+
+def compute_gene_importance(hall_of_fame: list[dict[str, Any]]) -> dict[str, Any]:
+    """Aggregate indicator, AST operator, and risk-gene frequencies across Hall of Fame."""
+    total = len(hall_of_fame)
+    if total == 0:
+        return {
+            "total_strategies": 0,
+            "indicators": [],
+            "operators": [],
+            "risk_genes": [],
+        }
+
+    ind_strat_count: dict[str, int] = {}
+    ind_occ_count: dict[str, int] = {}
+    ind_fit_sum: dict[str, float] = {}
+    op_total: dict[str, int] = {}
+    risk_counts: dict[str, int] = {}
+
+    for entry in hall_of_fame:
+        genome = entry.get("genome", entry)
+        fit = float(entry.get("fitness", 0.0))
+        local_inds: dict[str, int] = {}
+        local_ops: dict[str, int] = {}
+
+        keys = ("entry_long", "exit_long")
+        if genome.get("direction") != "LongShortSymmetric":
+            keys = ("entry_long", "entry_short", "exit_long", "exit_short")
+        for k in keys:
+            _walk_bool_expr(genome.get(k), local_inds, local_ops)
+
+        for ind, cnt in local_inds.items():
+            ind_strat_count[ind] = ind_strat_count.get(ind, 0) + 1
+            ind_occ_count[ind] = ind_occ_count.get(ind, 0) + cnt
+            ind_fit_sum[ind] = ind_fit_sum.get(ind, 0.0) + fit
+
+        for op, cnt in local_ops.items():
+            op_total[op] = op_total.get(op, 0) + cnt
+
+        risk = genome.get("risk") or {}
+        sl_kind = _stop_kind(risk.get("stop_loss"))
+        tp_kind = _stop_kind(risk.get("take_profit"))
+        if sl_kind != "None":
+            k = f"SL:{sl_kind}"
+            risk_counts[k] = risk_counts.get(k, 0) + 1
+        if tp_kind != "None":
+            k = f"TP:{tp_kind}"
+            risk_counts[k] = risk_counts.get(k, 0) + 1
+        if _stop_kind(risk.get("breakeven_trigger")) != "None":
+            risk_counts["Breakeven"] = risk_counts.get("Breakeven", 0) + 1
+        if _stop_kind(risk.get("trailing_stop")) != "None":
+            risk_counts["Trailing"] = risk_counts.get("Trailing", 0) + 1
+        if risk.get("max_bars_in_trade") is not None:
+            risk_counts["MaxBars"] = risk_counts.get("MaxBars", 0) + 1
+
+    indicators = sorted(
+        [
+            {
+                "name": name,
+                "strategy_count": sc,
+                "strategy_pct": (sc / total) * 100.0,
+                "total_occurrences": ind_occ_count[name],
+                "avg_fitness": ind_fit_sum[name] / sc,
+            }
+            for name, sc in ind_strat_count.items()
+        ],
+        key=lambda r: (r["strategy_count"], r["avg_fitness"]),
+        reverse=True,
+    )
+
+    op_sum = sum(op_total.values()) or 1
+    operators = sorted(
+        [
+            {"name": op, "count": cnt, "pct": (cnt / op_sum) * 100.0}
+            for op, cnt in op_total.items()
+        ],
+        key=lambda r: r["count"],
+        reverse=True,
+    )
+
+    risk_genes = sorted(
+        [
+            {"name": rk, "count": cnt, "pct": (cnt / total) * 100.0}
+            for rk, cnt in risk_counts.items()
+        ],
+        key=lambda r: r["count"],
+        reverse=True,
+    )
+
+    return {
+        "total_strategies": total,
+        "indicators": indicators,
+        "operators": operators,
+        "risk_genes": risk_genes,
+    }

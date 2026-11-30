@@ -13,6 +13,7 @@ from helixquant.reporting.charts import (
     build_equity_drawdown_chart,
     build_evolution_chart,
     build_exit_and_calendar_chart,
+    build_gene_importance_chart,
     build_islands_chart,
     build_long_short_equity_chart,
     build_monte_carlo_chart,
@@ -363,6 +364,10 @@ def build_html_report(
         pf = build_pareto_chart(pareto)
         if pf is not None:
             global_figs.append(pf)
+    if hall_of_fame:
+        gi_fig = build_gene_importance_chart(hall_of_fame)
+        if gi_fig is not None:
+            global_figs.append(gi_fig)
 
     if top_strategies:
         comp_fig = build_top_strategies_comparison_chart(top_strategies)

@@ -30,7 +30,7 @@ Built modularly by `python/helixquant/reporting/stats.py`, `charts.py`, and `htm
 2. **Total vs. Long vs. Short Breakdown Table:** Side-by-side comparison of 23 trade/risk metrics (including commissions, largest win/loss, max consecutive wins/losses, recovery factor, average MAE/MFE, and MFE efficiency).
 3. **Selected Strategy Sheet:** Origin island badge (if applicable), readable entry/exit pseudocode, SL/TP/Trailing/Breakeven settings, and session hours.
 4. **Evolutionary Convergence & Per-Island Evolution:** Best/average/median fitness and AST node counts, plus per-island fitness trajectories when `islands.enabled: true`.
-5. **Pareto Front Scatter:** Calmar vs. Max Drawdown % colored by Sharpe ratio.
+5. **Pareto Front & Gene Importance:** Calmar vs. Max Drawdown % scatter, plus **Indicator & Gene Importance Across Hall of Fame** (indicator presence %, AST operator share, and stop/risk gene frequencies).
 6. **Equity Curve & Underwater Drawdown:** Continuous rebased equity and drawdown % across Train / Validation / Test (or Walk-Forward OOS).
 7. **Directional Equity & Drawdown (Total vs. Long vs. Short):** Separate cumulative PnL and drawdown curves isolating Long and Short contributions.
 8. **Monthly PnL Heatmap & Exit/Calendar Breakdown:** Year $\times$ Month grid, PnL by `exit_reason`, and grouped Long vs. Short PnL by day of week and year.

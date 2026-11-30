@@ -617,3 +617,87 @@ def test_run_named_export_cli_and_helpers(tmp_path: Path):
     out_cs = rank_dir / f"{expected_name}.cs"
     assert out_cs.is_file()
     assert f"public class {expected_name} : Strategy" in out_cs.read_text(encoding="utf-8")
+
+
+def test_gene_importance_stats_and_chart():
+    from helixquant.reporting.charts import build_gene_importance_chart
+    from helixquant.reporting.html_builder import build_html_report
+    from helixquant.reporting.stats import compute_gene_importance
+
+    assert compute_gene_importance([])["total_strategies"] == 0
+    assert build_gene_importance_chart([]) is None
+
+    hof = [
+        {
+            "fitness": 2.0,
+            "genome": {
+                "direction": "LongShortSymmetric",
+                "entry_long": {
+                    "And": [
+                        {"Cmp": {"left": {"indicator": "RSI", "params": [14.0], "shift": 0}, "op": "Lt", "right": {"Const": 30.0}}},
+                        {"Cross": {"left": {"indicator": "Close", "params": [], "shift": 0}, "dir": "Above", "right": {"Series": {"indicator": "EMA", "params": [20.0], "shift": 0}}}},
+                    ]
+                },
+                "entry_short": {
+                    "And": [
+                        {"Cmp": {"left": {"indicator": "RSI", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Const": 70.0}}},
+                        {"Cross": {"left": {"indicator": "Close", "params": [], "shift": 0}, "dir": "Below", "right": {"Series": {"indicator": "EMA", "params": [20.0], "shift": 0}}}},
+                    ]
+                },
+                "exit_long": None,
+                "exit_short": None,
+                "risk": {
+                    "stop_loss": {"Ticks": 20},
+                    "take_profit": {"AtrMultiple": {"period": 14, "mult": 3.0}},
+                    "breakeven_trigger": {"Ticks": 10},
+                    "trailing_stop": "None",
+                    "max_bars_in_trade": None,
+                },
+            },
+        },
+        {
+            "fitness": 1.0,
+            "genome": {
+                "direction": "ShortOnly",
+                "entry_long": None,
+                "entry_short": {"Cmp": {"left": {"indicator": "RSI", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Const": 75.0}}},
+                "exit_long": None,
+                "exit_short": None,
+                "risk": {
+                    "stop_loss": {"AtrMultiple": {"period": 14, "mult": 1.5}},
+                    "take_profit": {"RrMultiple": 2.0},
+                    "breakeven_trigger": "None",
+                    "trailing_stop": "None",
+                    "max_bars_in_trade": 12,
+                },
+            },
+        },
+    ]
+
+    imp = compute_gene_importance(hof)
+    assert imp["total_strategies"] == 2
+    by_ind = {r["name"]: r for r in imp["indicators"]}
+    assert by_ind["RSI"]["strategy_count"] == 2
+    # LongShortSymmetric should NOT double-count RSI from entry_short
+    assert by_ind["RSI"]["total_occurrences"] == 2
+    assert by_ind["RSI"]["avg_fitness"] == 1.5
+    assert by_ind["EMA"]["strategy_count"] == 1
+
+    by_risk = {r["name"]: r for r in imp["risk_genes"]}
+    assert by_risk["Breakeven"]["count"] == 1
+    assert by_risk["MaxBars"]["count"] == 1
+    assert by_risk["SL:Ticks"]["count"] == 1
+    assert by_risk["TP:AtrMultiple"]["count"] == 1
+
+    fig = build_gene_importance_chart(hof)
+    assert fig is not None
+    assert len(fig.data) == 3
+
+    html_str = build_html_report(
+        summary={"experiment_name": "gi_test", "instrument": "MNQ"},
+        best_genome=hof[0]["genome"],
+        history=[],
+        hall_of_fame=hof,
+        include_plotlyjs=False,
+    )
+    assert "Indicator & Gene Importance Across Hall of Fame" in html_str
