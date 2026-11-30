@@ -51,6 +51,8 @@ pub struct EvolutionConfig {
     pub stagnation_generations: usize,
     #[serde(default = "default_stag_ratio")]
     pub stagnation_replace_ratio: f64,
+    #[serde(default = "default_init_pop_mult")]
+    pub initial_population_multiplier: f64,
 }
 
 fn default_pop() -> usize { 80 }
@@ -63,6 +65,7 @@ fn default_hof() -> usize { 10 }
 fn default_seed() -> u64 { 42 }
 fn default_fb_ratio() -> f64 { 0.15 }
 fn default_stag_ratio() -> f64 { 0.50 }
+fn default_init_pop_mult() -> f64 { 1.0 }
 
 impl Default for EvolutionConfig {
     fn default() -> Self {
@@ -83,6 +86,7 @@ impl Default for EvolutionConfig {
             fresh_blood_ratio: default_fb_ratio(),
             stagnation_generations: 0,
             stagnation_replace_ratio: default_stag_ratio(),
+            initial_population_multiplier: default_init_pop_mult(),
         }
     }
 }
@@ -397,6 +401,87 @@ pub(crate) fn inject_fresh_blood(
     Ok((count, evals))
 }
 
+pub(crate) fn initialize_gen0(
+    data: &MarketData,
+    cache: &IndicatorCache,
+    registry: &IndicatorRegistry,
+    config: &EvolutionConfig,
+    island_name: Option<&str>,
+) -> Result<(Vec<EvaluatedGenome>, usize)> {
+    let pop_size = config.population_size.max(4);
+    let mult = if config.initial_population_multiplier.is_finite() {
+        config.initial_population_multiplier.max(1.0)
+    } else {
+        1.0
+    };
+    let init_size = ((pop_size as f64) * mult).round().max(pop_size as f64) as usize;
+
+    let init_genomes: Vec<StrategyGenome> = (0..init_size)
+        .into_par_iter()
+        .map(|idx| {
+            let mut rng = ChaCha8Rng::seed_from_u64(individual_seed(config.seed, 0, idx));
+            let mut g = random_genome(&mut rng, registry, &config.grammar);
+            simplify_genome(&mut g);
+            g
+        })
+        .collect();
+
+    let mut evaluated = evaluate_population(init_genomes, data, cache, registry, config)?;
+    if let Some(name) = island_name {
+        for ev in &mut evaluated {
+            ev.island_name = Some(name.to_string());
+        }
+    }
+    let evals = evaluated.len();
+
+    if evaluated.len() <= pop_size {
+        return Ok((evaluated, evals));
+    }
+
+    let mut order: Vec<usize> = (0..evaluated.len()).collect();
+    order.sort_by(|&a, &b| match config.fitness.mode {
+        EvolutionMode::Scalar => evaluated[b]
+            .fitness
+            .partial_cmp(&evaluated[a].fitness)
+            .unwrap_or(Ordering::Equal),
+        EvolutionMode::Nsga2 => evaluated[a]
+            .rank
+            .cmp(&evaluated[b].rank)
+            .then_with(|| {
+                evaluated[b]
+                    .crowding_distance
+                    .partial_cmp(&evaluated[a].crowding_distance)
+                    .unwrap_or(Ordering::Equal)
+            }),
+    });
+
+    let mut selected = Vec::with_capacity(pop_size);
+    let mut picked = vec![false; evaluated.len()];
+    let mut seen_hashes = FxHashSet::default();
+
+    for &idx in &order {
+        if seen_hashes.insert(evaluated[idx].structural_hash) {
+            selected.push(evaluated[idx].clone());
+            picked[idx] = true;
+            if selected.len() >= pop_size {
+                break;
+            }
+        }
+    }
+    if selected.len() < pop_size {
+        for &idx in &order {
+            if !picked[idx] {
+                selected.push(evaluated[idx].clone());
+                if selected.len() >= pop_size {
+                    break;
+                }
+            }
+        }
+    }
+
+    Ok((selected, evals))
+}
+
 pub struct EvolutionEngine;
 
 impl EvolutionEngine {
@@ -418,23 +503,13 @@ impl EvolutionEngine {
         let cache = IndicatorCache::new();
         let _ = cache.prewarm_defaults(data, registry);
 
-        let pop_size = config.population_size.max(4);
+        let _pop_size = config.population_size.max(4);
         let gens = config.generations.max(1);
         let mut total_evals = 0usize;
 
-        // Generation 0: Ramped Half-and-Half initialization in parallel with deterministic seeds
-        let init_genomes: Vec<StrategyGenome> = (0..pop_size)
-            .into_par_iter()
-            .map(|idx| {
-                let mut rng = ChaCha8Rng::seed_from_u64(individual_seed(config.seed, 0, idx));
-                let mut g = random_genome(&mut rng, registry, &config.grammar);
-                simplify_genome(&mut g);
-                g
-            })
-            .collect();
-
-        let mut pop = evaluate_population(init_genomes, data, &cache, registry, config)?;
-        total_evals += pop.len();
+        // Generation 0: Ramped Half-and-Half initialization (with optional oversampling & filtering)
+        let (mut pop, init_evals) = initialize_gen0(data, &cache, registry, config, None)?;
+        total_evals += init_evals;
 
         let mut hof: Vec<EvaluatedGenome> = Vec::new();
         let mut history = Vec::with_capacity(gens);

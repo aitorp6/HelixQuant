@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import secrets
 from pathlib import Path
 from typing import Any, Literal
@@ -319,6 +320,7 @@ class EvolutionModel(BaseModel):
     fresh_blood_ratio: float = 0.15
     stagnation_generations: int = 0
     stagnation_replace_ratio: float = 0.50
+    initial_population_multiplier: float = 1.0
 
     @field_validator("seed", mode="before")
     @classmethod
@@ -352,6 +354,10 @@ class EvolutionModel(BaseModel):
         if not (0.0 <= self.stagnation_replace_ratio <= 0.9):
             raise ValueError(
                 f"stagnation_replace_ratio must be in [0.0, 0.9], got {self.stagnation_replace_ratio}"
+            )
+        if not math.isfinite(self.initial_population_multiplier) or self.initial_population_multiplier < 1.0:
+            raise ValueError(
+                f"initial_population_multiplier must be >= 1.0, got {self.initial_population_multiplier}"
             )
         return self
 
@@ -428,6 +434,18 @@ class IslandSpecModel(BaseModel):
     fresh_blood_ratio: float | None = None
     stagnation_generations: int | None = None
     stagnation_replace_ratio: float | None = None
+    initial_population_multiplier: float | None = None
+
+    @model_validator(mode="after")
+    def _validate_island_spec(self) -> "IslandSpecModel":
+        if self.initial_population_multiplier is not None and (
+            not math.isfinite(self.initial_population_multiplier)
+            or self.initial_population_multiplier < 1.0
+        ):
+            raise ValueError(
+                f"island '{self.name}' initial_population_multiplier must be >= 1.0, got {self.initial_population_multiplier}"
+            )
+        return self
 
 
 class IslandsModel(BaseModel):
@@ -556,6 +574,7 @@ class RunConfig(BaseModel):
                         "fresh_blood_ratio": isl.fresh_blood_ratio,
                         "stagnation_generations": isl.stagnation_generations,
                         "stagnation_replace_ratio": isl.stagnation_replace_ratio,
+                        "initial_population_multiplier": isl.initial_population_multiplier,
                     }
                 )
             islands_payload = {
@@ -584,6 +603,7 @@ class RunConfig(BaseModel):
             "fresh_blood_ratio": self.evolution.fresh_blood_ratio,
             "stagnation_generations": self.evolution.stagnation_generations,
             "stagnation_replace_ratio": self.evolution.stagnation_replace_ratio,
+            "initial_population_multiplier": self.evolution.initial_population_multiplier,
             "grammar": base_grammar,
             "fitness": base_fitness,
             "backtest": {

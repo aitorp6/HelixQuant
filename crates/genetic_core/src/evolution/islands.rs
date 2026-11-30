@@ -8,13 +8,12 @@ use crate::evolution::fitness::{objective_vector, score_scalar, EvolutionMode, F
 use crate::evolution::nsga2::assign_ranks_and_crowding;
 use crate::evolution::operators::crossover_genome;
 use crate::genome::ast::{StrategyGenome, TradeDirection};
-use crate::genome::generator::{random_expr, random_genome, GrammarConfig};
+use crate::genome::generator::{random_expr, GrammarConfig};
 use crate::genome::mirror::sync_symmetric_genome;
 use crate::genome::simplify::simplify_genome;
 use crate::indicators::{IndicatorCache, IndicatorRegistry};
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
-use rayon::prelude::*;
 use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
@@ -58,6 +57,8 @@ pub struct IslandSpec {
     pub stagnation_generations: Option<usize>,
     #[serde(default)]
     pub stagnation_replace_ratio: Option<f64>,
+    #[serde(default)]
+    pub initial_population_multiplier: Option<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,6 +137,9 @@ fn build_island_config(
         stagnation_replace_ratio: spec
             .stagnation_replace_ratio
             .unwrap_or(base.stagnation_replace_ratio),
+        initial_population_multiplier: spec
+            .initial_population_multiplier
+            .unwrap_or(base.initial_population_multiplier),
     }
 }
 
@@ -242,21 +246,10 @@ where
     let mut pops: Vec<Vec<EvaluatedGenome>> = Vec::with_capacity(num_islands);
 
     for (i, cfg) in island_configs.iter().enumerate() {
-        let init_genomes: Vec<StrategyGenome> = (0..cfg.population_size)
-            .into_par_iter()
-            .map(|idx| {
-                let mut rng = ChaCha8Rng::seed_from_u64(individual_seed(cfg.seed, 0, idx));
-                let mut g = random_genome(&mut rng, registry, &cfg.grammar);
-                simplify_genome(&mut g);
-                g
-            })
-            .collect();
-        let mut pop = evaluate_population(init_genomes, data, &cache, registry, cfg)?;
         let name = islands_cfg.islands[i].name.clone();
-        for ev in &mut pop {
-            ev.island_name = Some(name.clone());
-        }
-        total_evals += pop.len();
+        let (pop, evals) =
+            crate::evolution::engine::initialize_gen0(data, &cache, registry, cfg, Some(&name))?;
+        total_evals += evals;
         pops.push(pop);
     }
 

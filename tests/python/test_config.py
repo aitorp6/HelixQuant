@@ -61,11 +61,17 @@ def test_fresh_blood_and_stagnation_serialization():
             fresh_blood_ratio=0.20,
             stagnation_generations=10,
             stagnation_replace_ratio=0.50,
+            initial_population_multiplier=4.0,
         ),
         islands=IslandsModel(
             enabled=True,
             islands=[
-                IslandSpecModel(name="trend", fresh_blood_interval=3, stagnation_generations=8),
+                IslandSpecModel(
+                    name="trend",
+                    fresh_blood_interval=3,
+                    stagnation_generations=8,
+                    initial_population_multiplier=6.0,
+                ),
                 IslandSpecModel(name="explorer"),
             ],
         ),
@@ -75,9 +81,17 @@ def test_fresh_blood_and_stagnation_serialization():
     assert d["fresh_blood_ratio"] == 0.20
     assert d["stagnation_generations"] == 10
     assert d["stagnation_replace_ratio"] == 0.50
+    assert d["initial_population_multiplier"] == 4.0
     assert d["islands"]["islands"][0]["fresh_blood_interval"] == 3
     assert d["islands"]["islands"][0]["stagnation_generations"] == 8
+    assert d["islands"]["islands"][0]["initial_population_multiplier"] == 6.0
     assert d["islands"]["islands"][1]["fresh_blood_interval"] is None
+    assert d["islands"]["islands"][1]["initial_population_multiplier"] is None
+
+    with pytest.raises(ValueError, match="initial_population_multiplier"):
+        EvolutionModel(initial_population_multiplier=0.5)
+    with pytest.raises(ValueError, match="initial_population_multiplier"):
+        IslandSpecModel(name="bad", initial_population_multiplier=0.8)
 
 
 def test_top_n_strategies_validation():

@@ -79,6 +79,7 @@ evolution:
   fresh_blood_ratio: 0.15
   stagnation_generations: 0
   stagnation_replace_ratio: 0.50
+  initial_population_multiplier: 1.0
 
 islands:
   enabled: false
@@ -201,6 +202,7 @@ See [Metrics Reference](../reference/metrics.md) for the full list of 14 availab
 | `evolution.fresh_blood_ratio` | `0.15` | Fraction of worst individuals replaced during periodic Fresh Blood (`0.0..0.9`; elites always protected) |
 | `evolution.stagnation_generations` | `0` | Trigger a fresh-blood restart wave if best fitness fails to improve for `N` consecutive generations (`0` = disabled) |
 | `evolution.stagnation_replace_ratio` | `0.50` | Fraction of worst individuals replaced when stagnation triggers (elites always protected) |
+| `evolution.initial_population_multiplier` | `1.0` | Oversample Generation 0 by `M × population_size` (`>= 1.0`), then filter the top unique strategies down to `population_size` for Generation 1 onward |
 
 ---
 

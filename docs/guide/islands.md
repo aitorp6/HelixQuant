@@ -53,7 +53,7 @@ Incoming migrants are evaluated under the destination island's `fitness`, dedupl
 
 ## YAML Configuration Example
 
-Each island supports **partial overrides**: any field omitted inside an island's `grammar` or `fitness` inherits cleanly from the top-level `grammar` and `fitness` blocks. Islands can also override `fresh_blood_interval`, `fresh_blood_ratio`, `stagnation_generations`, and `stagnation_replace_ratio` independently (and stagnation counters are tracked per island).
+Each island supports **partial overrides**: any field omitted inside an island's `grammar` or `fitness` inherits cleanly from the top-level `grammar` and `fitness` blocks. Islands can also override `fresh_blood_interval`, `fresh_blood_ratio`, `stagnation_generations`, `stagnation_replace_ratio`, and `initial_population_multiplier` independently (and stagnation counters are tracked per island).
 
 ```yaml
 islands:

@@ -391,4 +391,76 @@ mod tests {
         assert!((s_large - 1.30).abs() < 1e-12);
         assert!((s_small - s_large - 0.50).abs() < 1e-12);
     }
+
+    #[test]
+    fn test_oversampled_gen0_filtering_scalar_nsga2_and_islands() {
+        use super::islands::{IslandSpec, IslandsConfig, MigrationMode, MigrationTopology};
+
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
+            .unwrap()
+            .slice(0, 2000)
+            .unwrap();
+        let reg = IndicatorRegistry::with_builtins();
+
+        // 1. Scalar mode: pop_size=12, multiplier=3.0 -> Gen 0 evaluates 36, Gen 1..3 evaluate 12 - elites each
+        let mut cfg = EvolutionConfig::default();
+        cfg.population_size = 12;
+        cfg.generations = 3;
+        cfg.elite_count = 2;
+        cfg.initial_population_multiplier = 3.0;
+        cfg.seed = 314;
+        cfg.backtest.instrument = InstrumentSpec::mnq();
+        cfg.fitness.min_trades = 5;
+
+        let res1 = EvolutionEngine::run(&md, &reg, &cfg, |_| {}).unwrap();
+        let res2 = EvolutionEngine::run(&md, &reg, &cfg, |_| {}).unwrap();
+        assert!((res1.hall_of_fame[0].fitness - res2.hall_of_fame[0].fitness).abs() < 1e-12);
+        assert_eq!(res1.hall_of_fame[0].structural_hash, res2.hall_of_fame[0].structural_hash);
+
+        // Gen 0 evaluated 36; Gen 1 & Gen 2 evaluated <= 12 each -> total_evaluations in [36 + 2*(12-2), 36 + 2*12]
+        assert!(res1.total_evaluations >= 56 && res1.total_evaluations <= 60);
+
+        // Compare against multiplier=1.0: Gen 0 oversampling must yield >= Gen-0 best fitness
+        let mut cfg_base = cfg.clone();
+        cfg_base.initial_population_multiplier = 1.0;
+        let res_base = EvolutionEngine::run(&md, &reg, &cfg_base, |_| {}).unwrap();
+        assert_eq!(res_base.total_evaluations <= 36, true);
+        assert!(res1.history[0].best_fitness >= res_base.history[0].best_fitness - 1e-12);
+
+        // 2. NSGA-II mode with oversampled Gen 0
+        let mut cfg_nsga = cfg.clone();
+        cfg_nsga.fitness.mode = EvolutionMode::Nsga2;
+        let res_nsga = EvolutionEngine::run(&md, &reg, &cfg_nsga, |_| {}).unwrap();
+        assert!(!res_nsga.pareto_front.is_empty());
+        assert!(res_nsga.total_evaluations >= 56);
+
+        // 3. Islands mode with per-island multiplier override
+        let mut cfg_isl = cfg.clone();
+        cfg_isl.islands = Some(IslandsConfig {
+            enabled: true,
+            migration_interval: 2,
+            migration_count: 1,
+            topology: MigrationTopology::Ring,
+            migration_mode: MigrationMode::Clone,
+            islands: vec![
+                IslandSpec {
+                    name: "a".into(),
+                    population_size: Some(8),
+                    initial_population_multiplier: Some(3.0), // 24 in Gen 0
+                    ..Default::default()
+                },
+                IslandSpec {
+                    name: "b".into(),
+                    population_size: Some(8),
+                    initial_population_multiplier: Some(2.0), // 16 in Gen 0
+                    ..Default::default()
+                },
+            ],
+        });
+        let res_isl = EvolutionEngine::run(&md, &reg, &cfg_isl, |_| {}).unwrap();
+        assert_eq!(res_isl.history.len(), 3);
+        // Gen 0 = 24 + 16 = 40; Gen 1 & 2 = 2 * (8 - 2) * 2 = 24..32 -> total >= 64
+        assert!(res_isl.total_evaluations >= 64);
+    }
 }
