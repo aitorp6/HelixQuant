@@ -1,7 +1,7 @@
 from pathlib import Path
 import pytest
 
-from genetrader.config import DataConfig, load_instrument_presets, load_run_config
+from helixquant.config import DataConfig, load_instrument_presets, load_run_config
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +25,7 @@ def test_invalid_splits_rejected():
 
 
 def test_symmetric_direction_valid():
-    from genetrader.config import GrammarModel
+    from helixquant.config import GrammarModel
     gm = GrammarModel(direction="LongShortSymmetric")
     assert gm.direction == "LongShortSymmetric"
 
@@ -52,7 +52,7 @@ def test_islands_config_partial_merge():
 
 
 def test_fresh_blood_and_stagnation_serialization():
-    from genetrader.config import RunConfig, DataConfig, EvolutionModel, IslandsModel, IslandSpecModel
+    from helixquant.config import RunConfig, DataConfig, EvolutionModel, IslandsModel, IslandSpecModel
 
     rc = RunConfig(
         data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"),
@@ -81,7 +81,7 @@ def test_fresh_blood_and_stagnation_serialization():
 
 
 def test_top_n_strategies_validation():
-    from genetrader.config import RunConfig, DataConfig
+    from helixquant.config import RunConfig, DataConfig
     rc_default = RunConfig(data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"))
     assert rc_default.top_n_strategies == 5
     rc_custom = RunConfig(data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"), top_n_strategies=3)
@@ -91,7 +91,7 @@ def test_top_n_strategies_validation():
 
 
 def test_random_seed_parsing_and_resolution():
-    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig
+    from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig
 
     assert EvolutionModel(seed=None).seed is None
     assert EvolutionModel(seed="random").seed is None
@@ -124,7 +124,7 @@ def test_random_seed_parsing_and_resolution():
 
 
 def test_hhmm_session_hours_aliases_and_presets():
-    from genetrader.config import DataConfig, GrammarModel, IslandSpecModel, IslandsModel, RunConfig
+    from helixquant.config import DataConfig, GrammarModel, IslandSpecModel, IslandsModel, RunConfig
 
     gm = GrammarModel(entry_start="09:30", entry_end="15:45", eod_flat="16:00")
     assert gm.entry_start_min == 570
@@ -174,7 +174,7 @@ def test_hhmm_session_hours_aliases_and_presets():
 
 def test_strict_yaml_validation_rejects_typos_and_bad_values(tmp_path: Path):
     from pydantic import ValidationError
-    from genetrader.config import (
+    from helixquant.config import (
         DataConfig,
         EvolutionModel,
         GrammarModel,

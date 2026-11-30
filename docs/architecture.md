@@ -1,12 +1,12 @@
 # Architecture
 
-GeneTrader separates compute-intensive search and simulation (**Rust**) from configuration, experiment management, HTML visualization, and code generation (**Python**).
+HelixQuant separates compute-intensive search and simulation (**Rust**) from configuration, experiment management, HTML visualization, and code generation (**Python**).
 
 ## System Overview
 
 ```mermaid
 flowchart TB
-    subgraph Python["Python Layer (genetrader)"]
+    subgraph Python["Python Layer (helixquant)"]
         Config["config.py\n(Pydantic v2 YAML)"]
         CLI["cli.py\n(Typer + Rich)"]
         Runner["runner.py\n(Splits, Validation, Artifacts)"]
@@ -14,7 +14,7 @@ flowchart TB
         Exporters["exporters/\n(JSON/YAML/MD/Python/NT8)"]
     end
 
-    subgraph Bridge["PyO3 Extension (genetic_py -> genetrader._engine)"]
+    subgraph Bridge["PyO3 Extension (genetic_py -> helixquant._engine)"]
         PyO3["lib.rs\n(GIL released via py.allow_threads)"]
     end
 

@@ -1,6 +1,6 @@
-# Extending GeneTrader
+# Extending HelixQuant
 
-GeneTrader is structured around explicit extension points so you can add new indicators, metrics, exporters, and report charts without rewriting existing pipelines.
+HelixQuant is structured around explicit extension points so you can add new indicators, metrics, exporters, and report charts without rewriting existing pipelines.
 
 ---
 
@@ -42,8 +42,8 @@ impl IndicatorPlugin for HullMaInd {
 registry.register(Box::new(HullMaInd));
 ```
 
-3. Rebuild the Python extension (`maturin develop --release`). The new indicator is immediately available to AST generation, caching, type validation, and `genetrader indicators`.
-4. *(Optional)* Add its translation in `python/genetrader/exporters/python_code.py` (`compute_series`) and `ninjascript.py` (`_series_expr`).
+3. Rebuild the Python extension (`maturin develop --release`). The new indicator is immediately available to AST generation, caching, type validation, and `helixquant indicators`.
+4. *(Optional)* Add its translation in `python/helixquant/exporters/python_code.py` (`compute_series`) and `ninjascript.py` (`_series_expr`).
 
 ---
 
@@ -57,11 +57,11 @@ registry.register(Box::new(HullMaInd));
 
 ## 3. Adding a New Strategy Exporter (e.g., PineScript)
 
-1. Create `python/genetrader/exporters/pinescript.py`:
+1. Create `python/helixquant/exporters/pinescript.py`:
 
 ```python
 from typing import Any
-from genetrader.exporters.base import BaseExporter, register_exporter
+from helixquant.exporters.base import BaseExporter, register_exporter
 
 
 @register_exporter("pinescript")
@@ -70,15 +70,15 @@ class PineScriptExporter(BaseExporter):
 
     def export(self, genome: dict[str, Any], metadata: dict[str, Any] | None = None) -> str:
         # Translate genome AST, risk, and session fields into Pine Script v5
-        return "//@version=5\nstrategy(\"GeneTrader\", overlay=true)\n"
+        return "//@version=5\nstrategy(\"HelixQuant\", overlay=true)\n"
 ```
 
-2. Import the module inside `python/genetrader/exporters/__init__.py`.
-3. Export immediately via `genetrader export best_genome.json -f pinescript` or add `"pinescript"` to `export_formats` in your YAML.
+2. Import the module inside `python/helixquant/exporters/__init__.py`.
+3. Export immediately via `helixquant export best_genome.json -f pinescript` or add `"pinescript"` to `export_formats` in your YAML.
 
 ---
 
 ## 4. Adding a New Plotly Chart to HTML Reports
 
-1. Write a chart builder returning `plotly.graph_objects.Figure | None` in `python/genetrader/reporting/charts.py`.
-2. Call it inside `build_html_report()` in `python/genetrader/reporting/html_builder.py` and append the figure to `figs`.
+1. Write a chart builder returning `plotly.graph_objects.Figure | None` in `python/helixquant/reporting/charts.py`.
+2. Call it inside `build_html_report()` in `python/helixquant/reporting/html_builder.py` and append the figure to `figs`.

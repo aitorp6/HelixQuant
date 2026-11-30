@@ -1,6 +1,6 @@
 # Strategy Exporters
 
-GeneTrader uses a pluggable exporter registry (`python/genetrader/exporters/base.py`) with 5 built-in formats.
+HelixQuant uses a pluggable exporter registry (`python/helixquant/exporters/base.py`) with 5 built-in formats.
 
 ## Built-in Formats
 
@@ -45,9 +45,9 @@ Generates a C# strategy under `namespace NinjaTrader.NinjaScript.Strategies`:
 
 1. Export the `.cs` file with a valid C# identifier class name:
    ```bash
-   genetrader export runs/<run_dir>/best_genome.json \
+   helixquant export runs/<run_dir>/best_genome.json \
      -f ninjascript \
-     -o ~/Documents/NinjaTrader\ 8/bin/Custom/Strategies/GeneTraderAlpha.cs \
-     --name GeneTraderAlpha
+     -o ~/Documents/NinjaTrader\ 8/bin/Custom/Strategies/HelixQuantAlpha.cs \
+     --name HelixQuantAlpha
    ```
 2. Open **NinjaTrader 8 $\rightarrow$ NinjaScript Editor**, press **F5** to compile, and run it in Strategy Analyzer or Playback before live deployment.

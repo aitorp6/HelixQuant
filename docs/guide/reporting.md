@@ -24,7 +24,7 @@ Each run creates an isolated timestamped directory under `runs/<YYYYMMDD_HHMMSS>
 
 ## Interactive HTML Report (`report.html`)
 
-Built modularly by `python/genetrader/reporting/stats.py`, `charts.py`, and `html_builder.py`:
+Built modularly by `python/helixquant/reporting/stats.py`, `charts.py`, and `html_builder.py`:
 
 1. **Performance Summary Cards:** Extended KPIs (Net Profit, Sharpe, Sortino, Calmar, Profit Factor, Max DD %, Trades, Win Rate, Expectancy, Payoff Ratio, SQN, Equity $R^2$, Ulcer Index, Avg Bars, and Long/Short summaries) across Train, Validation, Test, or Walk-Forward OOS.
 2. **Total vs. Long vs. Short Breakdown Table:** Side-by-side comparison of 23 trade/risk metrics (including commissions, largest win/loss, max consecutive wins/losses, recovery factor, average MAE/MFE, and MFE efficiency).
@@ -45,7 +45,7 @@ Built modularly by `python/genetrader/reporting/stats.py`, `charts.py`, and `htm
 You can tweak layout or re-render `report.html` from any existing run directory without re-running Rust evolution:
 
 ```bash
-genetrader report runs/20261128_204137_mnq_60m_islands
+helixquant report runs/20261128_204137_mnq_60m_islands
 ```
 
 Set `plotly_include_js: true` (default) for 100% offline self-contained HTML files, or `"cdn"` for lightweight files when an internet connection is available.

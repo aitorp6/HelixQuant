@@ -3,7 +3,7 @@ requires = ["maturin>=1.7,<2.0"]
 build-backend = "maturin"
 
 [project]
-name = "genetrader"
+name = "helixquant"
 version = "0.1.0"
 description = "Extensible genetic trading strategy generator with Rust engine and Python management layer"
 requires-python = ">=3.11"
@@ -26,10 +26,10 @@ dev = [
 ]
 
 [project.scripts]
-genetrader = "genetrader.cli:app"
+helixquant = "helixquant.cli:app"
 
 [tool.maturin]
 python-source = "python"
-module-name = "genetrader._engine"
+module-name = "helixquant._engine"
 manifest-path = "crates/genetic_py/Cargo.toml"
 features = ["pyo3/extension-module"]

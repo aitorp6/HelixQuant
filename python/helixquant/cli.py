@@ -10,26 +10,26 @@ from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn
 from rich.table import Table
 
-from genetrader import engine
-from genetrader.config import (
+from helixquant import engine
+from helixquant.config import (
     RunConfig,
     load_instrument_presets,
     load_run_config,
     parse_seed_value,
     validate_run_config_environment,
 )
-from genetrader.exporters import export_strategy, list_exporters
-from genetrader.reporting import build_html_report
-from genetrader.runner import run_experiment, run_walk_forward_experiment
+from helixquant.exporters import export_strategy, list_exporters
+from helixquant.reporting import build_html_report
+from helixquant.runner import run_experiment, run_walk_forward_experiment
 
 app = typer.Typer(
     help=(
-        "GeneTrader: Genetic Strategy Generator (Rust + Python).\n\n"
+        "HelixQuant: Genetic Strategy Generator (Rust + Python).\n\n"
         "Quick examples:\n"
-        "  genetrader validate configs/mnq_60m_quick.yaml\n"
-        "  genetrader run configs/mnq_60m_quick.yaml --seed random\n"
-        "  genetrader runs --sort sharpe\n"
-        "  genetrader show runs/<run_dir> --rank 1"
+        "  helixquant validate configs/mnq_60m_quick.yaml\n"
+        "  helixquant run configs/mnq_60m_quick.yaml --seed random\n"
+        "  helixquant runs --sort sharpe\n"
+        "  helixquant show runs/<run_dir> --rank 1"
     ),
     no_args_is_help=True,
 )
@@ -410,7 +410,7 @@ def export(
     genome_path: Path = typer.Argument(..., help="Path to genome JSON file"),
     fmt: str = typer.Option("readable", "--format", "-f", help=f"Format: {', '.join(list_exporters())}"),
     output: Path | None = typer.Option(None, "--output", "-o", help="Output file path"),
-    strategy_name: str = typer.Option("GeneTraderStrategy", "--name"),
+    strategy_name: str = typer.Option("HelixQuantStrategy", "--name"),
 ) -> None:
     """Export a strategy to JSON, YAML, readable Markdown, Python, or NinjaScript NT8."""
     raw = json.loads(genome_path.read_text(encoding="utf-8"))

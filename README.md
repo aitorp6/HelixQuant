@@ -1,6 +1,6 @@
-# GeneTrader
+# HelixQuant
 
-A high-performance, extensible **genetic trading strategy generator** built with a **Rust** evolutionary/backtesting core (`genetic_core` + `genetic_py` via PyO3/Maturin) and a **Python** orchestration, configuration, reporting, and code-export layer (`genetrader`).
+A high-performance, extensible **genetic trading strategy generator** built with a **Rust** evolutionary/backtesting core (`genetic_core` + `genetic_py` via PyO3/Maturin) and a **Python** orchestration, configuration, reporting, and code-export layer (`helixquant`).
 
 Designed specifically for **CME futures** (e.g., `MES`, `MNQ`, `ES`, `NQ`) with strict no-lookahead execution, anti-overfitting validation, interactive Plotly HTML reports, and one-click export to standalone Python and **NinjaTrader 8 (NinjaScript C#)**.
 
@@ -8,7 +8,7 @@ Designed specifically for **CME futures** (e.g., `MES`, `MNQ`, `ES`, `NQ`) with 
 
 ## Key Highlights
 
-- **Hybrid Rust + Python Architecture:** Heavy computation (CSV parsing, indicator calculation, bitset AST evaluation, futures bar-by-bar backtesting, evolutionary search, Walk-Forward, Monte Carlo, and parameter sensitivity) runs in compiled Rust with zero-serialization PyO3 bindings (`genetrader._engine`).
+- **Hybrid Rust + Python Architecture:** Heavy computation (CSV parsing, indicator calculation, bitset AST evaluation, futures bar-by-bar backtesting, evolutionary search, Walk-Forward, Monte Carlo, and parameter sensitivity) runs in compiled Rust with zero-serialization PyO3 bindings (`helixquant._engine`).
 - **Strongly-Typed Genetic Programming (STGP):** Strategies evolve as typed Abstract Syntax Trees (`BoolExpr`) grouped by semantic domain (`Price`, `Oscillator100`, `OscillatorCentered`, `Volatility`, `Volume`)—preventing dimensional mismatches like comparing `RSI` against `Close`.
 - **Fast Bitset Evaluation & Caching:** Indicators are cached once in `IndicatorCache`; boolean leaves evaluate into packed `Vec<u64>` bitsets (`BitSeries`), enabling `AND`/`OR`/`NOT` tree evaluation over hundreds of thousands of bars in microseconds.
 - **Deterministic Parallelism:** Uses `rayon` with per-individual `ChaCha8Rng` seeds derived from `(global_seed, generation, index)` for 100% reproducible parallel runs.
@@ -65,11 +65,11 @@ flowchart LR
 │   │       ├── backtest/          # Futures OnBarClose simulator & daily metrics
 │   │       ├── evolution/         # Scalar GA, NSGA-II, typed operators, Rayon engine
 │   │       └── validation/        # Walk-Forward, Monte Carlo, Sensitivity
-│   └── genetic_py/                # PyO3 native extension module (`genetrader._engine`)
-├── python/genetrader/
+│   └── genetic_py/                # PyO3 native extension module (`helixquant._engine`)
+├── python/helixquant/
 │   ├── cli.py                     # Typer + Rich CLI
 │   ├── config.py                  # Pydantic v2 YAML schemas
-│   ├── engine.py                  # Typed wrapper around genetrader._engine
+│   ├── engine.py                  # Typed wrapper around helixquant._engine
 │   ├── runner.py                  # End-to-end experiment & Walk-Forward orchestration
 │   ├── reporting/                 # Modular Plotly chart builders & self-contained HTML
 │   └── exporters/                 # BaseExporter registry, JSON/YAML/MD, Python, NinjaScript
@@ -100,7 +100,7 @@ maturin develop --release
 Verify the installation:
 
 ```bash
-genetrader indicators
+helixquant indicators
 ```
 
 ---
@@ -135,20 +135,20 @@ You can also define a custom inline `instrument` block directly in any experimen
 
 ```bash
 # List all 32 registered Rust indicators and their semantic domains
-genetrader indicators
+helixquant indicators
 
 # Inspect the included sample CSV dataset using the Rust parser
-genetrader inspect data/MNQ_15min_2024_2026_sample.csv
+helixquant inspect data/MNQ_15min_2024_2026_sample.csv
 ```
 
 ### 2. Run a full genetic evolution experiment
 
 ```bash
-genetrader run configs/mnq_15m_quick.yaml
+helixquant run configs/mnq_15m_quick.yaml
 
 # Override evolution seed from CLI with a fresh random seed or fixed integer
-genetrader run configs/mnq_15m_quick.yaml --seed random
-genetrader run configs/mnq_15m_quick.yaml --seed 12345
+helixquant run configs/mnq_15m_quick.yaml --seed random
+helixquant run configs/mnq_15m_quick.yaml --seed 12345
 ```
 
 This runs:
@@ -169,8 +169,8 @@ This runs:
 ### 3. Run Walk-Forward Analysis
 
 ```bash
-genetrader walk-forward configs/mnq_15m_quick.yaml
-genetrader walk-forward configs/mnq_15m_quick.yaml --seed random
+helixquant walk-forward configs/mnq_15m_quick.yaml
+helixquant walk-forward configs/mnq_15m_quick.yaml --seed random
 ```
 
 Evolves across rolling or anchored folds, computes Walk-Forward Efficiency (`WFE`), stitches the out-of-sample equity curve, runs Monte Carlo on combined OOS trades, and builds `report.html`.
@@ -179,22 +179,22 @@ Evolves across rolling or anchored folds, computes Walk-Forward Efficiency (`WFE
 
 ```bash
 # Re-run a saved genome on any CSV dataset
-genetrader backtest runs/<run_dir>/best_genome.json --csv data/MNQ_15min_2024_2026_sample.csv --instrument MNQ
+helixquant backtest runs/<run_dir>/best_genome.json --csv data/MNQ_15min_2024_2026_sample.csv --instrument MNQ
 
 # Regenerate the HTML report from saved payload
-genetrader report runs/<run_dir>
+helixquant report runs/<run_dir>
 
 # Export a genome to NinjaScript (NT8 C#), Python standalone, Markdown, YAML, or JSON
-genetrader export runs/<run_dir>/best_genome.json -f ninjascript -o MyStrategy.cs --name MyStrategy
-genetrader export runs/<run_dir>/best_genome.json -f python -o my_strategy.py
-genetrader export runs/<run_dir>/best_genome.json -f readable -o my_strategy.md
+helixquant export runs/<run_dir>/best_genome.json -f ninjascript -o MyStrategy.cs --name MyStrategy
+helixquant export runs/<run_dir>/best_genome.json -f python -o my_strategy.py
+helixquant export runs/<run_dir>/best_genome.json -f readable -o my_strategy.md
 ```
 
 ---
 
 ## Configuration Reference (YAML)
 
-Experiments and Walk-Forward runs are driven by a single YAML file validated via Pydantic v2 (`python/genetrader/config.py`). Ready-to-use templates are included in `configs/`:
+Experiments and Walk-Forward runs are driven by a single YAML file validated via Pydantic v2 (`python/helixquant/config.py`). Ready-to-use templates are included in `configs/`:
 
 - [`configs/mnq_15m_quick.yaml`](configs/mnq_15m_quick.yaml) — Fast scalar GA starter on the included `MNQ` 15-min sample (2024–2026)
 - [`configs/mnq_15m_islands.yaml`](configs/mnq_15m_islands.yaml) — Heterogeneous 3-island `LongShortSymmetric` search (`trend`, `mean_reversion`, `breakout`) with cross-island migration
@@ -332,7 +332,7 @@ plotly_include_js: true  # true = fully offline HTML; "cdn" = smaller HTML via C
   `sharpe`, `sortino`, `calmar`, `profit_factor`, `sqn`, `net_profit`, `equity_r2`, `max_drawdown_pct`, `max_drawdown_usd`, `win_rate`, `expectancy`, `node_count`, `trade_count`, `ulcer_index`.
 - **Scalar vs. NSGA-II:** Set `fitness.mode: scalar` to optimize a single weighted score (with deduplicated elitism), or `fitness.mode: nsga2` to evolve a non-dominated Pareto front balancing multiple competing objectives (e.g., `calmar` vs. `max_drawdown_pct` vs. `node_count`).
 - **Symmetric Long/Short (`LongShortSymmetric`):** Evolves only the Long entry/exit rules and derives the Short side automatically via semantic AST mirroring (`>` $\leftrightarrow$ `<`, `BBUpper` $\leftrightarrow$ `BBLower`, `RSI < 30` $\leftrightarrow$ `RSI > 70`, `CCI < -100` $\leftrightarrow$ `CCI > 100`), while keeping non-directional regime filters (`ADX`, `ATR`, `Volume`) identical for both sides.
-- **Walk-Forward Windows:** When `in_sample_bars` and `out_of_sample_bars` are omitted (`null`), `genetrader walk-forward` automatically sizes `n_splits` windows across your dataset according to `train_ratio`.
+- **Walk-Forward Windows:** When `in_sample_bars` and `out_of_sample_bars` are omitted (`null`), `helixquant walk-forward` automatically sizes `n_splits` windows across your dataset according to `train_ratio`.
 
 ---
 
@@ -350,20 +350,20 @@ plotly_include_js: true  # true = fully offline HTML; "cdn" = smaller HTML via C
 
 ## Exporters
 
-- **`json` / `yaml`**: Portable structured representation (`schema_version: "1.0"`) for re-importing into `genetrader backtest` or `genetrader export`.
+- **`json` / `yaml`**: Portable structured representation (`schema_version: "1.0"`) for re-importing into `helixquant backtest` or `helixquant export`.
 - **`readable` (`.md`)**: Human-readable strategy sheet with entry/exit pseudocode, risk settings, session filters, and performance metrics.
 - **`python` (`.py`)**: Self-contained NumPy/Pandas script implementing identical indicator math and `OnBarClose` futures accounting (verified against Rust in automated parity tests).
 - **`ninjascript` (`.cs`)**: Ready-to-compile NinjaTrader 8 `Strategy` class with `Calculate.OnBarClose`, `[NinjaScriptProperty]` parameters, `SetStopLoss`/`SetProfitTarget`/`SetTrailStop`, session time filters, EOD exit, and inline helpers when `VWAP` or `PrevSessionHigh/Low` are used.
 
 ---
 
-## Extending GeneTrader
+## Extending HelixQuant
 
 See [`docs/extending.md`](docs/extending.md) and [`docs/architecture.md`](docs/architecture.md) for detailed instructions on adding:
 1. **New Rust Indicators:** Implement `IndicatorPlugin` and register one line in `IndicatorRegistry::with_builtins()`.
 2. **New Fitness Metrics:** Add a field to `BacktestMetrics` and a branch in `MetricName` (`evolution/fitness.rs`).
-3. **New Exporters (e.g., PineScript, MQL5):** Subclass `BaseExporter` with `@register_exporter("format")` in `python/genetrader/exporters/`.
-4. **New Report Charts:** Add a Plotly figure builder in `python/genetrader/reporting/charts.py` and include it in `html_builder.py`.
+3. **New Exporters (e.g., PineScript, MQL5):** Subclass `BaseExporter` with `@register_exporter("format")` in `python/helixquant/exporters/`.
+4. **New Report Charts:** Add a Plotly figure builder in `python/helixquant/reporting/charts.py` and include it in `html_builder.py`.
 
 ---
 

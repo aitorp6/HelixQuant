@@ -1,6 +1,6 @@
 # Theory & Quantitative Concepts
 
-This guide explains **how and why** GeneTrader works under the hood: how strategies are represented and evolved, why certain anti-overfitting safeguards exist, and how to interpret validation results objectively.
+This guide explains **how and why** HelixQuant works under the hood: how strategies are represented and evolved, why certain anti-overfitting safeguards exist, and how to interpret validation results objectively.
 
 For parameter syntax and CLI commands, see [YAML Configuration](configuration.md), [Backtesting & Validation](validation.md), and [Architecture](../architecture.md).
 
@@ -12,7 +12,7 @@ Classical strategy optimization fixes a rigid rule template (e.g., *EMA cross + 
 
 ### Why "Strongly-Typed"?
 
-Unconstrained GP can generate dimensionally invalid expressions such as `RSI(14) > Close` or `Volume > ATR(14)`. GeneTrader prevents this at generation and mutation time using **5 semantic domains**:
+Unconstrained GP can generate dimensionally invalid expressions such as `RSI(14) > Close` or `Volume > ATR(14)`. HelixQuant prevents this at generation and mutation time using **5 semantic domains**:
 
 - `Price` (`Close`, `Open`, `High`, `Low`, `EMA`, `SMA`, `BBUpper`, `BBLower`, `VWAP`, etc.)
 - `Oscillator100` (`RSI`, `StochK`, `StochD` — bounded `0..100`)
@@ -33,7 +33,7 @@ flowchart TD
 
 ### Complexity Control (`max_depth`, `max_nodes`, `parsimony_coeff`)
 
-Without size limits, GP suffers from **bloat**: trees grow arbitrarily large to memorize historical noise in the training set. GeneTrader enforces three complementary brakes:
+Without size limits, GP suffers from **bloat**: trees grow arbitrarily large to memorize historical noise in the training set. HelixQuant enforces three complementary brakes:
 
 1. **`max_depth`:** Caps how deeply nested logical conditions can be (e.g., `depth = 3–4` keeps rules readable).
 2. **`max_nodes`:** Caps the total number of AST nodes per rule tree (`entry_long`, `entry_short`, etc.), preventing wide flat `AND/OR` chains.
@@ -67,7 +67,7 @@ Each generation transforms the current population into the next through four mec
 
 ### Avoiding Premature Convergence
 
-In noisy financial time series, a standard single-population GA often collapses around one early local optimum within 10–15 generations. GeneTrader provides three diversity tools:
+In noisy financial time series, a standard single-population GA often collapses around one early local optimum within 10–15 generations. HelixQuant provides three diversity tools:
 
 1. **Heterogeneous Island Model (`islands`):** Splits search into specialized sub-populations (e.g., trend-following vs. mean-reversion vs. breakout) with their own indicator subsets or fitness weights. Every `migration_interval` generations, islands exchange top individuals via `ring`, `all_to_all`, or `star` topologies using `crossover`, `clone`, or `hybrid` migration. See [Heterogeneous Island Model](islands.md).
 2. **Periodic Fresh Blood (`fresh_blood_interval`, `fresh_blood_ratio`):** Replaces the worst fraction of the population with newly generated random strategies every `K` generations while protecting elites and the Hall of Fame.
@@ -82,7 +82,7 @@ In noisy financial time series, a standard single-population GA often collapses 
 
 ## 3. Realistic Execution & Look-Ahead Prevention
 
-Backtest credibility depends on execution assumptions. GeneTrader's `OnBarClose` engine simulates futures trading conservatively:
+Backtest credibility depends on execution assumptions. HelixQuant's `OnBarClose` engine simulates futures trading conservatively:
 
 1. **Signal vs. Fill Separation:** Rules evaluated at the close of bar `i` never fill at `Close[i]`; orders are queued and filled at `Open[i + 1]`.
 2. **Adverse Slippage & Exact Limits:** Entries, stop losses, trailing stops, and EOD/signal market exits pay `slippage_ticks * tick_size` against you; limit `TakeProfit` orders fill at the exact target price.

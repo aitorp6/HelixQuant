@@ -1,6 +1,6 @@
 # Installation
 
-GeneTrader consists of a Rust workspace (`genetic_core` + `genetic_py`) compiled into a native Python extension (`genetrader._engine`) using **PyO3** and **Maturin**.
+HelixQuant consists of a Rust workspace (`genetic_core` + `genetic_py`) compiled into a native Python extension (`helixquant._engine`) using **PyO3** and **Maturin**.
 
 ## System Prerequisites
 
@@ -53,7 +53,7 @@ maturin develop --release
 ### 4. Verify the installation
 
 ```bash
-genetrader indicators
+helixquant indicators
 ```
 
 You should see a table listing **32 registered indicators** across 5 semantic domains (`Price`, `Oscillator100`, `OscillatorCentered`, `Volatility`, `Volume`).
@@ -68,4 +68,4 @@ Whenever you modify Rust files inside `crates/genetic_core` or `crates/genetic_p
 maturin develop --release
 ```
 
-Pure Python edits under `python/genetrader/` take effect immediately because Maturin installs the Python package in editable mode.
+Pure Python edits under `python/helixquant/` take effect immediately because Maturin installs the Python package in editable mode.

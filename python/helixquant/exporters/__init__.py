@@ -1,5 +1,5 @@
-from genetrader.exporters import ninjascript, python_code, readable  # noqa: F401
-from genetrader.exporters.base import (
+from helixquant.exporters import ninjascript, python_code, readable  # noqa: F401
+from helixquant.exporters.base import (
     EXPORTER_REGISTRY,
     BaseExporter,
     export_strategy,

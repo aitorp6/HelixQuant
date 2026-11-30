@@ -1,6 +1,6 @@
-# GeneTrader Roadmap & TODO
+# HelixQuant Roadmap & TODO
 
-A living backlog of planned features, research ideas, and quality-of-life improvements for **GeneTrader**.
+A living backlog of planned features, research ideas, and quality-of-life improvements for **HelixQuant**.
 
 ---
 
@@ -48,7 +48,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 ## Validation & Anti-Overfitting
 
 - [ ] **Walk-Forward Report & CLI Integration:**
-  - Honor `walk_forward.enabled: true` directly inside `genetrader run`.
+  - Honor `walk_forward.enabled: true` directly inside `helixquant run`.
   - Add per-fold IS vs. OOS summary table, `WFE` KPI card, fold-by-fold tabs/charts, `report_payload.json` persistence, automatic `exports/`, and per-generation progress updates.
 - [ ] **Walk-Forward Matrix:** Grid evaluation across multiple `(n_splits, train_ratio)` combinations plus side-by-side Rolling vs. Anchored comparison.
 - [ ] **Cross-Market & Cross-Timeframe Validation:** Automatically re-test top evolved strategies on correlated instruments (e.g., `MNQ` → `MES`, `NQ`, `ES`) or adjacent timeframes (`5m` ↔ `15m`) to reject curve-fitted rules.
@@ -78,7 +78,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Multi-Timeframe (MTF) Context:** Combine fast-timeframe entry triggers (e.g., `5m`) with higher-timeframe trend/regime filters (`60m` or `Daily` resampled without look-ahead bias).
 - [ ] **Behavioral / Phenotypic Deduplication:** Deduplicate Hall of Fame and Top-N strategies by daily PnL / trade-overlap correlation (not just AST `structural_hash`) so every report tab represents a genuinely distinct trading edge.
 - [ ] **Warm-Start / Seeded Populations:** Seed Generation 0 from previously saved `best_genome.json` strategies or user-defined templates.
-- [ ] **Selective Parameter Fine-Tuning (`genetrader tune`):** Load an existing `genome.json`, lock its AST rule structure (and any user-pinned parameters), and run genetic/evolutionary optimization strictly over a chosen subset of parameters (indicator periods, shifts, thresholds, SL/TP/trailing/breakeven/`max_bars_in_trade`, or session windows).
+- [ ] **Selective Parameter Fine-Tuning (`helixquant tune`):** Load an existing `genome.json`, lock its AST rule structure (and any user-pinned parameters), and run genetic/evolutionary optimization strictly over a chosen subset of parameters (indicator periods, shifts, thresholds, SL/TP/trailing/breakeven/`max_bars_in_trade`, or session windows).
 - [ ] **Checkpointing & Resume:** Periodically checkpoint population state during long runs so interrupted experiments can resume cleanly.
 
 ---
@@ -90,14 +90,14 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - TradingView **Pine Script** (v5/v6)
   - MultiCharts / TradeStation **EasyLanguage / PowerLanguage**
   - **QuantConnect Lean** (Python)
-- [ ] **Self-Contained Indicator Implementations in NinjaScript (`.cs`):** Implement GeneTrader's exact Rust indicator formulas (`builtins.rs`) directly inside the exported NinjaScript `.cs` strategy (instead of calling NinjaTrader's built-in `EMA`/`RSI`/`ATR`/`ADX`/`MACD`/etc.) so NinjaScript execution matches the Rust backtester identically without indicator-formula drift.
-- [ ] **NinjaScript Export Verification & Parity Fixes:** Verify exported `.cs` strategies inside NinjaTrader 8 (Strategy Analyzer) against GeneTrader's Rust backtest trade-for-trade across `OnBarClose` fills, `Breakeven`, `TrailingStop` (ticks & `AtrMultiple`), `max_bars_in_trade`, `allowed_days_mask`, `EodFlatTime`, overnight sessions, and `LongShortSymmetric`, and fix any discrepancies found.
-- [ ] **Run Comparator (`genetrader compare`):** Generate a unified leaderboard & comparison report across multiple historical runs in `runs/`.
-- [x] **Expanded CLI UX & Strategy Browser (`genetrader runs`, `show`, richer `--help`):** Add commands to list historical runs and evolved Top-N strategies in a Rich table (sortable/filterable by OOS Sharpe, Net Profit, PF, DD, direction, date), inspect a strategy's readable rules/metrics/seeds directly in terminal (`genetrader show`), and enrich `--help` with subcommand examples.
-- [x] **Strict Upfront YAML Config Validation (`genetrader validate` + Pre-Run Checks):** Reject unknown/misspelled YAML keys (`extra="forbid"`), invalid `enabled_indicators` or fitness metric names, missing `csv_path`, inverted min/max ranges, or invalid `elite_count`/`population_size`/island overrides **before** execution starts, printing clean formatted validation errors instead of Python tracebacks.
+- [ ] **Self-Contained Indicator Implementations in NinjaScript (`.cs`):** Implement HelixQuant's exact Rust indicator formulas (`builtins.rs`) directly inside the exported NinjaScript `.cs` strategy (instead of calling NinjaTrader's built-in `EMA`/`RSI`/`ATR`/`ADX`/`MACD`/etc.) so NinjaScript execution matches the Rust backtester identically without indicator-formula drift.
+- [ ] **NinjaScript Export Verification & Parity Fixes:** Verify exported `.cs` strategies inside NinjaTrader 8 (Strategy Analyzer) against HelixQuant's Rust backtest trade-for-trade across `OnBarClose` fills, `Breakeven`, `TrailingStop` (ticks & `AtrMultiple`), `max_bars_in_trade`, `allowed_days_mask`, `EodFlatTime`, overnight sessions, and `LongShortSymmetric`, and fix any discrepancies found.
+- [ ] **Run Comparator (`helixquant compare`):** Generate a unified leaderboard & comparison report across multiple historical runs in `runs/`.
+- [x] **Expanded CLI UX & Strategy Browser (`helixquant runs`, `show`, richer `--help`):** Add commands to list historical runs and evolved Top-N strategies in a Rich table (sortable/filterable by OOS Sharpe, Net Profit, PF, DD, direction, date), inspect a strategy's readable rules/metrics/seeds directly in terminal (`helixquant show`), and enrich `--help` with subcommand examples.
+- [x] **Strict Upfront YAML Config Validation (`helixquant validate` + Pre-Run Checks):** Reject unknown/misspelled YAML keys (`extra="forbid"`), invalid `enabled_indicators` or fitness metric names, missing `csv_path`, inverted min/max ranges, or invalid `elite_count`/`population_size`/island overrides **before** execution starts, printing clean formatted validation errors instead of Python tracebacks.
 - [ ] **Project Landing Page on GitHub Pages:** Create a dedicated public project website/showcase (custom landing page or enhanced `docs/index.md` hero) featuring project overview, Rust+Python architecture highlights, sample Plotly report screenshots/live demo, benchmarks, quickstart, and direct links to documentation and repository.
 - [x] **Full English Localization (`cli.py`, HTML Reports, Starter Configs):** Translate all remaining Spanish strings in Typer CLI help/output messages (`cli.py`), HTML report tabs/tables/chart titles (`reporting/html_builder.py`, `reporting/charts.py`), and starter YAML comments (`configs/*.yaml`) to consistent English (optionally allowing `report_language: en | es` later).
-- [ ] **MCP Server for AI Agents:** Expose GeneTrader over Model Context Protocol (`FastMCP`) with typed tools (`list_indicators`, `inspect_csv`, `run_backtest`, async `start_evolution` / `get_run_status`, `list_runs`, `export_strategy`), path/resource guardrails, and compact JSON outputs for autonomous strategy research.
+- [ ] **MCP Server for AI Agents:** Expose HelixQuant over Model Context Protocol (`FastMCP`) with typed tools (`list_indicators`, `inspect_csv`, `run_backtest`, async `start_evolution` / `get_run_status`, `list_runs`, `export_strategy`), path/resource guardrails, and compact JSON outputs for autonomous strategy research.
 
 ---
 
@@ -113,8 +113,8 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Regime-Stratified Performance Diagnostics:** Automatically break down PnL, Win Rate, and Sharpe by volatility regime (Low/Mid/High ATR) and trend regime (Trending vs. Ranging ADX).
 - [ ] **Indicator & Gene Importance Report:** Aggregate indicator, operator, and stop-type frequencies across the Hall of Fame to reveal which signals consistently drive edge.
 - [ ] **SQLite / DuckDB Strategy Registry:** Persistent catalog of evolved strategies across all runs with tags, notes, and lifecycle states (`candidate`, `incubating`, `paper`, `live`, `retired`).
-- [ ] **Live / Paper vs. Backtest Drift Monitor:** Import NinjaTrader 8 / broker execution logs and compare actual fills, slippage, and PnL against theoretical GeneTrader backtest execution over the same dates.
-- [ ] **Overnight Batch Runner & Notifications (`genetrader batch`):** Queue multiple configs or random seeds sequentially overnight and send completion summaries via Telegram, Discord, or Webhook.
+- [ ] **Live / Paper vs. Backtest Drift Monitor:** Import NinjaTrader 8 / broker execution logs and compare actual fills, slippage, and PnL against theoretical HelixQuant backtest execution over the same dates.
+- [ ] **Overnight Batch Runner & Notifications (`helixquant batch`):** Queue multiple configs or random seeds sequentially overnight and send completion summaries via Telegram, Discord, or Webhook.
 
 ---
 
@@ -136,7 +136,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **CSV & Split Edge Cases:** Malformed rows, non-monotonic timestamps, short datasets, and `anchored: true` Walk-Forward window boundaries.
 
 ### Python CLI, Runner & Exporter Parity (`tests/python/`)
-- [x] **CLI End-to-End Tests:** Cover `genetrader walk-forward`, `genetrader backtest`, `genetrader report`, and `genetrader export` (all 5 formats) via `CliRunner`.
+- [x] **CLI End-to-End Tests:** Cover `helixquant walk-forward`, `helixquant backtest`, `helixquant report`, and `helixquant export` (all 5 formats) via `CliRunner`.
 - [x] **Expanded Rust ↔ Python Parity Tests:** Verify exact trade-for-trade parity when strategies use `Breakeven`, `TrailingStop`, `AtrMultiple` SL/TP, `exit_long`/`exit_short` rules, `max_bars`, `ShortOnly`, and overnight sessions (plus NinjaScript `.cs` output checks).
 - [x] **Runner Edge Cases:** Test `val_pct=0.0`, `top_n_strategies > len(hall_of_fame)`, and `run_walk_forward_experiment` (`anchored=false`, 2-fold CLI run).
 

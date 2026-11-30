@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from typing import Any
 
-from genetrader import _engine
+from helixquant import _engine
 
 
 def list_indicators() -> list[dict[str, Any]]:

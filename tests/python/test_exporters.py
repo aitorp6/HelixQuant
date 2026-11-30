@@ -4,8 +4,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from genetrader import engine
-from genetrader.exporters import export_strategy
+from helixquant import engine
+from helixquant.exporters import export_strategy
 
 ROOT = Path(__file__).resolve().parents[2]
 

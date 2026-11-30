@@ -20,7 +20,7 @@ The backtester (`crates/genetic_core/src/backtest/engine.rs`) is strictly free o
 
 ## Chronological Splits (Train / Validation / Test)
 
-In `genetrader run`:
+In `helixquant run`:
 
 - **`train_pct` (e.g., `0.60`):** Evolutionary search runs exclusively on this earliest block.
 - **`val_pct` (e.g., `0.20`):** All candidates in the Hall of Fame are evaluated on the Validation slice; the runner picks the best Validation Sharpe (with `>= 5` trades) to prevent picking an overfitted Train outlier. Set `val_pct: 0.0` to skip Validation and pick `hof[0]`.
@@ -30,7 +30,7 @@ In `genetrader run`:
 
 ## Walk-Forward Analysis
 
-`genetrader walk-forward` validates whether the evolutionary pipeline consistently discovers profitable rules out-of-sample across consecutive market regimes:
+`helixquant walk-forward` validates whether the evolutionary pipeline consistently discovers profitable rules out-of-sample across consecutive market regimes:
 
 - **Rolling (`anchored: false`):** Fixed-width In-Sample window slides forward by `out_of_sample_bars` each fold.
 - **Anchored (`anchored: true`):** In-Sample window starts at bar `0` and expands with each fold.

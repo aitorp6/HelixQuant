@@ -7,8 +7,8 @@ from typing import Any
 import plotly.graph_objects as go
 import plotly.io as pio
 
-from genetrader.exporters.readable import expr_to_pseudocode, format_stop_spec
-from genetrader.reporting.charts import (
+from helixquant.exporters.readable import expr_to_pseudocode, format_stop_spec
+from helixquant.reporting.charts import (
     build_edge_and_holding_chart,
     build_equity_drawdown_chart,
     build_evolution_chart,
@@ -22,7 +22,7 @@ from genetrader.reporting.charts import (
     build_top_strategies_comparison_chart,
     build_trade_diagnostics_chart,
 )
-from genetrader.reporting.stats import compute_direction_stats, extract_extreme_trades
+from helixquant.reporting.stats import compute_direction_stats, extract_extreme_trades
 
 
 def _metric_cards_html(metrics: dict[str, Any], title: str) -> str:
@@ -452,12 +452,12 @@ def build_html_report(
         body_content = strat_html + global_html + _hof_table_html(hall_of_fame or pareto)
         tabs_script = ""
 
-    title = html.escape(str(summary.get("experiment_name", "GeneTrader Report")))
+    title = html.escape(str(summary.get("experiment_name", "HelixQuant Report")))
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8" />
-<title>{title} - GeneTrader</title>
+<title>{title} - HelixQuant</title>
 <style>
   body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 24px; background: #f5f7fa; color: #1f2937; }}
   h1 {{ margin-top: 0; margin-bottom: 14px; }}

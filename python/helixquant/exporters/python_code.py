@@ -3,7 +3,7 @@ from __future__ import annotations
 import pprint
 from typing import Any
 
-from genetrader.exporters.base import BaseExporter, register_exporter
+from helixquant.exporters.base import BaseExporter, register_exporter
 
 _PY_INDICATORS_RUNTIME = '''
 import argparse
@@ -615,7 +615,7 @@ class PythonStandaloneExporter(BaseExporter):
         warmup = int(meta.get("warmup_bars", 60))
 
         header = (
-            '"""Standalone Python strategy exported by GeneTrader."""\n\n'
+            '"""Standalone Python strategy exported by HelixQuant."""\n\n'
             f"GENOME = {pprint.pformat(genome, sort_dicts=False)}\n\n"
             f"INSTRUMENT = {pprint.pformat(inst, sort_dicts=False)}\n\n"
             f"CONTRACTS = {contracts}\n"

@@ -2,7 +2,7 @@
 
 Standard single-population genetic search often suffers from **premature convergence**: once one moderately profitable pattern appears, tournament selection floods the population with variations of that single idea.
 
-GeneTrader solves this with a **Heterogeneous Island Model** (`crates/genetic_core/src/evolution/islands.rs`), where multiple sub-populations evolve independently in parallel—each with its own grammar, indicator pool, mutation rate, or fitness objective—and periodically exchange or crossbreed elite strategies.
+HelixQuant solves this with a **Heterogeneous Island Model** (`crates/genetic_core/src/evolution/islands.rs`), where multiple sub-populations evolve independently in parallel—each with its own grammar, indicator pool, mutation rate, or fitness objective—and periodically exchange or crossbreed elite strategies.
 
 ---
 

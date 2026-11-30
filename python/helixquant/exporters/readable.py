@@ -5,7 +5,7 @@ from typing import Any
 
 import yaml
 
-from genetrader.exporters.base import BaseExporter, register_exporter
+from helixquant.exporters.base import BaseExporter, register_exporter
 
 
 def format_series_ref(ref: dict[str, Any]) -> str:
@@ -107,7 +107,7 @@ class ReadableMarkdownExporter(BaseExporter):
         risk = genome.get("risk", {})
         sess = genome.get("session", {})
         lines = [
-            f"# GeneTrader Strategy ({genome.get('direction', 'LongShort')})",
+            f"# HelixQuant Strategy ({genome.get('direction', 'LongShort')})",
             "",
             f"- **Schema:** `{genome.get('schema_version', '1.0')}`",
             f"- **Direction:** `{genome.get('direction', 'LongShort')}`",

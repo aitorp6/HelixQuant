@@ -4,9 +4,9 @@ import json
 from pathlib import Path
 from typer.testing import CliRunner
 
-from genetrader.cli import app
-from genetrader.reporting import build_html_report
-from genetrader.reporting.stats import compute_direction_stats
+from helixquant.cli import app
+from helixquant.reporting import build_html_report
+from helixquant.reporting.stats import compute_direction_stats
 
 ROOT = Path(__file__).resolve().parents[2]
 runner = CliRunner()
@@ -167,8 +167,8 @@ def test_direction_stats_calculation():
 
 def test_runner_recreates_run_dir_if_deleted_mid_run(tmp_path: Path):
     import shutil
-    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
-    from genetrader.runner import run_experiment
+    from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from helixquant.runner import run_experiment
 
     cfg = RunConfig(
         experiment_name="resilient_run",
@@ -194,8 +194,8 @@ def test_runner_recreates_run_dir_if_deleted_mid_run(tmp_path: Path):
 
 
 def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
-    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
-    from genetrader.runner import run_experiment
+    from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from helixquant.runner import run_experiment
 
     cfg = RunConfig(
         experiment_name="top3_tabs",
@@ -231,9 +231,9 @@ def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
     import json
     import yaml
     from typer.testing import CliRunner
-    from genetrader.cli import _apply_seed_override, app
-    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
-    from genetrader.runner import run_experiment
+    from helixquant.cli import _apply_seed_override, app
+    from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from helixquant.runner import run_experiment
 
     cfg = RunConfig(
         experiment_name="random_seed_run",
@@ -272,7 +272,7 @@ def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
 
 
 def test_subplot_legends_do_not_overlap_titles():
-    from genetrader.reporting.charts import build_edge_and_holding_chart, build_exit_and_calendar_chart
+    from helixquant.reporting.charts import build_edge_and_holding_chart, build_exit_and_calendar_chart
 
     trades = [
         {"side": "Long", "exit_time": 1700000000, "exit_bar": 5, "exit_reason": "TakeProfit", "net_pnl": 120.0, "bars_held": 4},
@@ -290,9 +290,9 @@ def test_subplot_legends_do_not_overlap_titles():
 def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(ROOT)
     from typer.testing import CliRunner
-    from genetrader.cli import app
-    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
-    from genetrader.runner import run_experiment
+    from helixquant.cli import app
+    from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from helixquant.runner import run_experiment
 
     cli_runner = CliRunner()
 
@@ -354,14 +354,14 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
 def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch):
     import json
     from typer.testing import CliRunner
-    from genetrader.cli import app
-    from genetrader.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
-    from genetrader.runner import run_experiment
+    from helixquant.cli import app
+    from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig, SensitivityModel
+    from helixquant.runner import run_experiment
 
     monkeypatch.chdir(ROOT)
     cli_runner = CliRunner()
 
-    # 1. End-to-end `genetrader walk-forward`
+    # 1. End-to-end `helixquant walk-forward`
     wf_yaml = tmp_path / "wf_quick.yaml"
     wf_yaml.write_text(
         f"experiment_name: cli_wf_test\n"
@@ -394,7 +394,7 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
     for fname in ("walk_forward.json", "summary.json", "best_genome.json", "report.html"):
         assert (wf_dir / fname).is_file()
 
-    # 2. `genetrader backtest` on saved best_genome.json
+    # 2. `helixquant backtest` on saved best_genome.json
     res_bt = cli_runner.invoke(
         app,
         [
@@ -412,7 +412,7 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
     bt_json = json.loads(res_bt.stdout)
     assert "total_trades" in bt_json
 
-    # 3. `genetrader export` across all 5 formats
+    # 3. `helixquant export` across all 5 formats
     ext_map = {
         "json": ".json",
         "yaml": ".yaml",
@@ -438,7 +438,7 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
         assert res_exp.exit_code == 0, res_exp.stdout
         assert out_path.is_file() and out_path.stat().st_size > 0
 
-    # 4. Runner edge cases (`val_pct=0.0`, `top_n_strategies > len(hof)`) + `genetrader report`
+    # 4. Runner edge cases (`val_pct=0.0`, `top_n_strategies > len(hof)`) + `helixquant report`
     cfg_no_val = RunConfig(
         experiment_name="no_val_edge",
         output_dir=str(tmp_path / "edge_runs"),

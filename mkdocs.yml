@@ -1,6 +1,6 @@
-site_name: GeneTrader
+site_name: HelixQuant
 site_description: High-performance genetic trading strategy generator powered by Rust and Python
-site_author: GeneTrader Contributors
+site_author: HelixQuant Contributors
 docs_dir: docs
 site_dir: site
 
@@ -70,5 +70,5 @@ nav:
       - Genome JSON Schema: reference/genome-schema.md
   - Development:
       - Architecture: architecture.md
-      - Extending GeneTrader: extending.md
+      - Extending HelixQuant: extending.md
       - Testing & Local Docs: development/testing.md

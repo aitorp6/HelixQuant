@@ -1,6 +1,6 @@
 # YAML Configuration Reference
 
-Every experiment (`genetrader run`) and Walk-Forward study (`genetrader walk-forward`) is configured via a YAML file validated by **Pydantic v2** (`python/genetrader/config.py`).
+Every experiment (`helixquant run`) and Walk-Forward study (`helixquant walk-forward`) is configured via a YAML file validated by **Pydantic v2** (`python/helixquant/config.py`).
 
 Starter templates are located in `configs/`:
 

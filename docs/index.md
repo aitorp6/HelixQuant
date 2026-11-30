@@ -1,8 +1,8 @@
-# GeneTrader
+# HelixQuant
 
-**GeneTrader** is an extensible, high-performance **genetic trading strategy generator** combining a compiled **Rust** compute core (`genetic_core` + `genetic_py`) with a **Python** configuration, orchestration, reporting, and code-export layer (`genetrader`).
+**HelixQuant** is an extensible, high-performance **genetic trading strategy generator** combining a compiled **Rust** compute core (`genetic_core` + `genetic_py`) with a **Python** configuration, orchestration, reporting, and code-export layer (`helixquant`).
 
-Built for **CME futures** (`MES`, `MNQ`, `ES`, `NQ`, or any custom contract), GeneTrader evolves strongly-typed trading rule trees, validates them with realistic `OnBarClose` execution and anti-overfitting checks, visualizes everything in self-contained Plotly HTML reports, and exports winning strategies to **NinjaTrader 8 (NinjaScript C#)** or **standalone Python**.
+Built for **CME futures** (`MES`, `MNQ`, `ES`, `NQ`, or any custom contract), HelixQuant evolves strongly-typed trading rule trees, validates them with realistic `OnBarClose` execution and anti-overfitting checks, visualizes everything in self-contained Plotly HTML reports, and exports winning strategies to **NinjaTrader 8 (NinjaScript C#)** or **standalone Python**.
 
 ---
 
@@ -55,6 +55,6 @@ flowchart LR
 
 ## Next Steps
 
-- New to GeneTrader? Start with [Installation](getting-started/installation.md) and the [Quickstart](getting-started/quickstart.md).
+- New to HelixQuant? Start with [Installation](getting-started/installation.md) and the [Quickstart](getting-started/quickstart.md).
 - Configuring experiments? Jump to the [YAML Configuration Reference](guide/configuration.md) or [Heterogeneous Island Model](guide/islands.md).
-- Extending the engine? Read [Architecture](architecture.md) and [Extending GeneTrader](extending.md).
+- Extending the engine? Read [Architecture](architecture.md) and [Extending HelixQuant](extending.md).

@@ -8,7 +8,7 @@ import pandas as pd
 import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
-from genetrader.reporting.stats import compute_directional_equity_series
+from helixquant.reporting.stats import compute_directional_equity_series
 
 
 def build_evolution_chart(history: list[dict[str, Any]]) -> go.Figure:

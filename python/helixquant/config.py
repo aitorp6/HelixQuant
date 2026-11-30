@@ -633,7 +633,7 @@ def validate_run_config_environment(
     instruments_yaml: Path | None = None,
 ) -> dict[str, Any]:
     """Validate instrument, indicator names, islands, and CSV readability upfront."""
-    from genetrader import engine
+    from helixquant import engine
 
     inst = cfg.resolve_instrument(instruments_yaml)
     cfg.to_rust_evolution_dict(instruments_yaml)
@@ -642,14 +642,14 @@ def validate_run_config_environment(
     unknown_base = [name for name in cfg.grammar.enabled_indicators if name not in available_inds]
     if unknown_base:
         raise ValueError(
-            f"Unknown grammar.enabled_indicators: {unknown_base}. Run `genetrader indicators` to list valid names."
+            f"Unknown grammar.enabled_indicators: {unknown_base}. Run `helixquant indicators` to list valid names."
         )
     for isl in cfg.islands.islands:
         if isl.grammar and "enabled_indicators" in isl.grammar:
             bad = [name for name in (isl.grammar["enabled_indicators"] or []) if name not in available_inds]
             if bad:
                 raise ValueError(
-                    f"Unknown enabled_indicators in island '{isl.name}': {bad}. Run `genetrader indicators` to list valid names."
+                    f"Unknown enabled_indicators in island '{isl.name}': {bad}. Run `helixquant indicators` to list valid names."
                 )
 
     csv_info = None

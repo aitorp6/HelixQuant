@@ -9,11 +9,11 @@ from typing import Any
 
 import yaml
 
-from genetrader import engine
-from genetrader.config import RunConfig
-from genetrader.exporters import export_strategy
-from genetrader.reporting import build_html_report
-from genetrader.reporting.stats import compute_direction_stats
+from helixquant import engine
+from helixquant.config import RunConfig
+from helixquant.exporters import export_strategy
+from helixquant.reporting import build_html_report
+from helixquant.reporting.stats import compute_direction_stats
 
 
 def _make_run_dir(cfg: RunConfig) -> Path:
