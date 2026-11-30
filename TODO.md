@@ -59,7 +59,8 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - **Buy & Hold (Risk-Adjusted) & Directional Random-Entry Benchmarks:** Overlay Buy & Hold Sharpe/Calmar/Return-on-Exposure in reports for Long/All strategies (with optional soft fitness penalty), and benchmark ShortOnly strategies against same-direction random entries (same SL/TP/session/trade count) rather than Sell & Hold.
 - [ ] **Synthetic Market Data Generator & Multi-Period Validation (Rust):**
   - Integrate a Rust-based synthetic OHLCV curve generator (from user-provided Rust code) exposed via CLI/PyO3, with persistence to disk so generated synthetic datasets can be saved and reused across runs.
-  - Validate evolved strategies across **IS, OOS (Val), and Test** periods on the saved synthetic curve ensemble, comparing real Test/OOS performance against the synthetic distribution (mean, median, percentiles) as an acceptance/robustness criterion.
+  - **Recommended Post-Evolution Workflow:** Evolve on real In-Sample (`Train`) data, then evaluate `hall_of_fame` candidates against saved synthetic curves (together with `Validation`) to rank/filter the Top-N strategies — avoiding in-generation synthetic evolution to prevent ~100x compute overhead and overfitting to generator artifacts.
+  - Validate selected strategies across **IS, OOS (Val), and Test** periods on the saved synthetic curve ensemble, keeping real `Test` untouched until the end and comparing real `Test` performance against the synthetic distribution (mean, median, percentiles, or noise-rejection p-value) as an acceptance/robustness criterion.
 
 ---
 

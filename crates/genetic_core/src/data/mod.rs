@@ -1,4 +1,5 @@
 pub mod csv_loader;
+pub mod synthetic;
 
 use crate::error::{GeneticError, Result};
 use serde::{Deserialize, Serialize};
