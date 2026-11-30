@@ -103,6 +103,21 @@ def test_top_n_strategies_validation():
     with pytest.raises(ValueError):
         RunConfig(data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"), top_n_strategies=0)
 
+    rc_corr = RunConfig(
+        data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"),
+        top_n_dedup_rules=False,
+        top_n_max_correlation=0.75,
+    )
+    assert rc_corr.top_n_dedup_rules is False
+    assert rc_corr.top_n_max_correlation == 0.75
+    rc_corr_none = RunConfig(
+        data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"),
+        top_n_max_correlation=None,
+    )
+    assert rc_corr_none.top_n_max_correlation is None
+    with pytest.raises(ValueError):
+        RunConfig(data=DataConfig(csv_path="data/MNQ_PriceData_60min.csv"), top_n_max_correlation=1.2)
+
 
 def test_random_seed_parsing_and_resolution():
     from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig

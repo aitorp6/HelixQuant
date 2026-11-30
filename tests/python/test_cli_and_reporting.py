@@ -510,3 +510,51 @@ def test_pre_run_summary_banner():
         assert "evolution=777" in out
     finally:
         cli_mod.console = orig_console
+
+
+def test_top_n_rule_hash_and_correlation_filtering():
+    from helixquant.runner import (
+        compute_rule_hash,
+        daily_pnl_correlation,
+        select_diverse_top_candidates,
+    )
+
+    base_genome = {
+        "direction": "LongOnly",
+        "entry_long": {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "Open", "params": [], "shift": 0}}}},
+        "entry_short": None,
+        "exit_long": None,
+        "exit_short": None,
+        "risk": {"stop_loss": {"Ticks": 12}, "take_profit": {"Ticks": 40}},
+        "session": {"entry_start_min": 570, "entry_end_min": 945, "eod_flat_min": 960, "allowed_days_mask": 127},
+    }
+    tp_tweak_genome = {
+        **base_genome,
+        "risk": {"stop_loss": {"Ticks": 12}, "take_profit": {"Ticks": 41}},
+    }
+    diff_rule_genome = {
+        **base_genome,
+        "entry_long": {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Lt", "right": {"Series": {"indicator": "Open", "params": [], "shift": 0}}}},
+    }
+    assert compute_rule_hash(base_genome) == compute_rule_hash(tp_tweak_genome)
+    assert compute_rule_hash(base_genome) != compute_rule_hash(diff_rule_genome)
+
+    eq_1 = [{"equity": 25000.0}, {"equity": 25100.0}, {"equity": 25050.0}, {"equity": 25200.0}, {"equity": 25350.0}]
+    eq_corr = [{"equity": 25000.0}, {"equity": 25110.0}, {"equity": 25055.0}, {"equity": 25210.0}, {"equity": 25360.0}]
+    eq_div = [{"equity": 25000.0}, {"equity": 24950.0}, {"equity": 25100.0}, {"equity": 25020.0}, {"equity": 25180.0}]
+
+    assert daily_pnl_correlation(eq_1, eq_corr, 25000.0) > 0.99
+    assert daily_pnl_correlation(eq_1, eq_div, 25000.0) < 0.50
+
+    cands = [
+        (3.0, {"genome": base_genome, "fitness": 3.0}, {"equity_curve": eq_1}),
+        (2.9, {"genome": tp_tweak_genome, "fitness": 2.9}, {"equity_curve": eq_1}),
+        (2.8, {"genome": diff_rule_genome, "fitness": 2.8}, {"equity_curve": eq_corr}),
+        (2.5, {"genome": {**diff_rule_genome, "direction": "ShortOnly"}, "fitness": 2.5}, {"equity_curve": eq_div}),
+    ]
+    picked = select_diverse_top_candidates(
+        cands, top_n=2, initial_capital=25000.0, dedup_rules=True, max_correlation=0.85
+    )
+    assert len(picked) == 2
+    assert picked[0][0] == 3.0
+    assert picked[1][0] == 2.5

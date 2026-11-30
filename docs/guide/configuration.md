@@ -130,6 +130,8 @@ plotly_include_js: true
 | `data.train_pct` | `float` (`0.60`) | In-Sample training fraction (`> 0.0`) |
 | `data.val_pct` | `float` (`0.20`) | Validation fraction (`>= 0.0`, `train_pct + val_pct < 1.0`). Test is the remainder. |
 | `top_n_strategies` | `int` (`5`) | Number of top strategies (`1..50`) persisted under `strategies/rank_XX/` and rendered as individual tabs in `report.html` |
+| `top_n_dedup_rules` | `bool` (`true`) | Prioritize at most one strategy per unique AST `rule_hash` (ignoring SL/TP tweaks) when selecting Top-N |
+| `top_n_max_correlation` | `float \| null` (`0.85`) | Maximum Pearson correlation of daily PnL allowed between selected Top-N strategies (`0.0..1.0`, or `null` to disable) |
 | `export_formats` | `list[str]` | Formats exported automatically (`json`, `yaml`, `readable`, `python`, `ninjascript`) |
 | `plotly_include_js` | `bool \| str` (`true`) | `true` embeds Plotly.js for offline HTML; `"cdn"` produces smaller HTML files |
 

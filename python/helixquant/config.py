@@ -501,6 +501,8 @@ class RunConfig(BaseModel):
     monte_carlo: MonteCarloModel = Field(default_factory=MonteCarloModel)
     sensitivity: SensitivityModel = Field(default_factory=SensitivityModel)
     top_n_strategies: int = Field(default=5, ge=1, le=50)
+    top_n_dedup_rules: bool = True
+    top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)
     export_formats: list[str] = Field(
         default_factory=lambda: ["json", "readable", "python", "ninjascript"]
     )

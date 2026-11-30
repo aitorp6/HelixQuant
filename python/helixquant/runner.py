@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 import yaml
 
 from helixquant import engine
@@ -37,6 +39,108 @@ def _ensure_run_dir(run_dir: Path, cfg: RunConfig) -> None:
 def _save_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def compute_rule_hash(genome: dict[str, Any]) -> str:
+    """Hash only the AST rules, direction, and session, ignoring SL/TP/risk parameters."""
+    payload = {
+        "direction": genome.get("direction"),
+        "entry_long": genome.get("entry_long"),
+        "entry_short": genome.get("entry_short"),
+        "exit_long": genome.get("exit_long"),
+        "exit_short": genome.get("exit_short"),
+        "session": genome.get("session"),
+    }
+    raw = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:16]
+
+
+def daily_pnl_correlation(
+    eq_a: list[dict[str, Any]],
+    eq_b: list[dict[str, Any]],
+    initial_capital: float,
+) -> float:
+    """Compute Pearson correlation of daily PnL between two equity curves."""
+    n = min(len(eq_a), len(eq_b))
+    if n < 2:
+        return 0.0
+    series_a = np.array([initial_capital] + [float(p["equity"]) for p in eq_a[:n]], dtype=np.float64)
+    series_b = np.array([initial_capital] + [float(p["equity"]) for p in eq_b[:n]], dtype=np.float64)
+    pnl_a = np.diff(series_a)
+    pnl_b = np.diff(series_b)
+    std_a = float(np.std(pnl_a))
+    std_b = float(np.std(pnl_b))
+    if std_a < 1e-12 and std_b < 1e-12:
+        return 1.0
+    if std_a < 1e-12 or std_b < 1e-12:
+        return 0.0
+    corr = float(np.corrcoef(pnl_a, pnl_b)[0, 1])
+    if not np.isfinite(corr):
+        return 0.0
+    return corr
+
+
+def select_diverse_top_candidates(
+    scored_candidates: list[tuple[float, dict[str, Any], dict[str, Any] | None]],
+    top_n: int,
+    initial_capital: float,
+    dedup_rules: bool = True,
+    max_correlation: float | None = 0.85,
+) -> list[tuple[float, dict[str, Any], dict[str, Any] | None]]:
+    """Select up to `top_n` candidates, prioritizing unique rule_hash and low daily PnL correlation."""
+    target = min(top_n, len(scored_candidates))
+    if target <= 0:
+        return []
+
+    selected: list[tuple[float, dict[str, Any], dict[str, Any] | None]] = []
+    selected_indices: set[int] = set()
+    seen_rule_hashes: set[str] = set()
+
+    # Pass 1: unique rule_hash + daily PnL correlation < max_correlation
+    for idx, item in enumerate(scored_candidates):
+        _score, cand, bt = item
+        rhash = compute_rule_hash(cand["genome"])
+        if dedup_rules and rhash in seen_rule_hashes:
+            continue
+        if max_correlation is not None and bt is not None and bt.get("equity_curve"):
+            eq_cand = bt["equity_curve"]
+            too_correlated = any(
+                s_bt is not None
+                and s_bt.get("equity_curve")
+                and daily_pnl_correlation(eq_cand, s_bt["equity_curve"], initial_capital)
+                >= max_correlation
+                for _, _, s_bt in selected
+            )
+            if too_correlated:
+                continue
+        selected.append(item)
+        selected_indices.add(idx)
+        seen_rule_hashes.add(rhash)
+        if len(selected) >= target:
+            return selected
+
+    # Pass 2: backfill with remaining unique rule_hash candidates if needed
+    if dedup_rules:
+        for idx, item in enumerate(scored_candidates):
+            if idx in selected_indices:
+                continue
+            rhash = compute_rule_hash(item[1]["genome"])
+            if rhash in seen_rule_hashes:
+                continue
+            selected.append(item)
+            selected_indices.add(idx)
+            seen_rule_hashes.add(rhash)
+            if len(selected) >= target:
+                return selected
+
+    # Pass 3: backfill remaining candidates to honor top_n_strategies
+    for idx, item in enumerate(scored_candidates):
+        if idx in selected_indices:
+            continue
+        selected.append(item)
+        if len(selected) >= target:
+            break
+    return selected
 
 
 def run_experiment(
@@ -105,10 +209,25 @@ def run_experiment(
         scored_candidates.sort(key=lambda item: (item[0], item[1].get("fitness", 0.0)), reverse=True)
     else:
         for cand in hof:
-            scored_candidates.append((cand.get("fitness", 0.0), cand, None))
+            corr_bt = None
+            if cfg.top_n_max_correlation is not None and len(hof) > 1:
+                corr_bt = engine.run_backtest(
+                    cfg.data.csv_path,
+                    cand["genome"],
+                    {**bt_record_cfg, "record_trades": False, "record_equity": True},
+                    train_s,
+                    train_e,
+                    cfg.data.symbol,
+                )
+            scored_candidates.append((cand.get("fitness", 0.0), cand, corr_bt))
 
-    top_count = min(cfg.top_n_strategies, len(scored_candidates))
-    top_candidates = scored_candidates[:top_count]
+    top_candidates = select_diverse_top_candidates(
+        scored_candidates,
+        top_n=cfg.top_n_strategies,
+        initial_capital=cfg.backtest.initial_capital,
+        dedup_rules=cfg.top_n_dedup_rules,
+        max_correlation=cfg.top_n_max_correlation,
+    )
 
     def _build_eq_segments(
         train_bt: dict[str, Any],
@@ -137,7 +256,8 @@ def run_experiment(
     top_strategies: list[dict[str, Any]] = []
     strategies_summary: list[dict[str, Any]] = []
 
-    for rank_idx, (_score, entry, val_bt) in enumerate(top_candidates, start=1):
+    for rank_idx, (_score, entry, cand_bt) in enumerate(top_candidates, start=1):
+        val_bt = cand_bt if val_range is not None else None
         genome = entry["genome"]
         train_bt = engine.run_backtest(
             cfg.data.csv_path, genome, bt_record_cfg, train_s, train_e, cfg.data.symbol
