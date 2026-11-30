@@ -18,7 +18,7 @@ HelixQuant consists of a Rust workspace (`genetic_core` + `genetic_py`) compiled
 
 ```bash
 git clone <your-repo-url>
-cd GeneradorGenético
+cd HelixQuant
 
 python3 -m venv .venv
 source .venv/bin/activate

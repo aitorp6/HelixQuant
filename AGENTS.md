@@ -21,7 +21,7 @@
 ## 2. Repository Map
 
 ```text
-/home/aitor/GeneradorGenético
+/home/aitor/HelixQuant
 ├── Cargo.toml / Cargo.lock           # Rust workspace (genetic_core + genetic_py)
 ├── pyproject.toml                    # Python package + maturin build backend
 ├── mkdocs.yml                        # Material for MkDocs static doc site config
@@ -105,13 +105,13 @@
 
 ## 4. Build, Test, Run & Docs Commands
 
-> **Virtualenv & Rust extension note:** All Python tooling lives in `/home/aitor/GeneradorGenético/.venv`. Whenever Rust files under `crates/` change, you **must** rebuild the PyO3 extension with `VIRTUAL_ENV` explicitly set so `maturin` finds `.venv`.
+> **Virtualenv & Rust extension note:** All Python tooling lives in `/home/aitor/HelixQuant/.venv`. Whenever Rust files under `crates/` change, you **must** rebuild the PyO3 extension with `VIRTUAL_ENV` explicitly set so `maturin` finds `.venv`.
 
 ```bash
-cd /home/aitor/GeneradorGenético
+cd /home/aitor/HelixQuant
 
 # 1. Rebuild Rust PyO3 extension after ANY edit in crates/
-VIRTUAL_ENV=/home/aitor/GeneradorGenético/.venv \
+VIRTUAL_ENV=/home/aitor/HelixQuant/.venv \
   .venv/bin/maturin develop --release -m crates/genetic_py/Cargo.toml
 
 # 2. Run Rust test suite (offline)
