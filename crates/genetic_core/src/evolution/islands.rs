@@ -260,22 +260,14 @@ where
     let mut pending_fb = 0usize;
 
     let update_global_hof = |hof: &mut Vec<EvaluatedGenome>, pops: &[Vec<EvaluatedGenome>]| {
-        let mut seen: FxHashSet<u64> = hof.iter().map(|e| e.structural_hash).collect();
         for pop in pops {
-            for ev in pop {
-                if seen.insert(ev.structural_hash) {
-                    let mut normalized = ev.clone();
-                    let nodes = normalized.genome.total_nodes();
-                    normalized.fitness =
-                        score_scalar(&normalized.metrics, nodes, &base_config.fitness);
-                    normalized.objectives =
-                        objective_vector(&normalized.metrics, nodes, &base_config.fitness);
-                    hof.push(normalized);
-                }
-            }
+            crate::evolution::engine::merge_into_hof(
+                hof,
+                pop,
+                base_config.hall_of_fame_size,
+                Some(&base_config.fitness),
+            );
         }
-        hof.sort_by(|a, b| b.fitness.partial_cmp(&a.fitness).unwrap_or(Ordering::Equal));
-        hof.truncate(base_config.hall_of_fame_size.max(1));
     };
 
     for gen_idx in 0..gens {

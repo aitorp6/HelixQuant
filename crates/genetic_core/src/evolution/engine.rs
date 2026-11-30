@@ -13,7 +13,7 @@ use rand::Rng;
 use rand::SeedableRng;
 use rand_chacha::ChaCha8Rng;
 use rayon::prelude::*;
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 
@@ -482,6 +482,37 @@ pub(crate) fn initialize_gen0(
     Ok((selected, evals))
 }
 
+pub(crate) fn merge_into_hof(
+    hof: &mut Vec<EvaluatedGenome>,
+    candidates: &[EvaluatedGenome],
+    max_size: usize,
+    normalize_fitness: Option<&FitnessConfig>,
+) {
+    let mut rule_pos: FxHashMap<u64, usize> = FxHashMap::default();
+    for (idx, e) in hof.iter().enumerate() {
+        rule_pos.insert(e.genome.rule_hash(), idx);
+    }
+    for ev in candidates {
+        let rhash = ev.genome.rule_hash();
+        let mut item = ev.clone();
+        if let Some(fcfg) = normalize_fitness {
+            let nodes = item.genome.total_nodes();
+            item.fitness = score_scalar(&item.metrics, nodes, fcfg);
+            item.objectives = objective_vector(&item.metrics, nodes, fcfg);
+        }
+        if let Some(&pos) = rule_pos.get(&rhash) {
+            if item.fitness > hof[pos].fitness {
+                hof[pos] = item;
+            }
+        } else {
+            rule_pos.insert(rhash, hof.len());
+            hof.push(item);
+        }
+    }
+    hof.sort_by(|a, b| b.fitness.partial_cmp(&a.fitness).unwrap_or(Ordering::Equal));
+    hof.truncate(max_size.max(1));
+}
+
 pub struct EvolutionEngine;
 
 impl EvolutionEngine {
@@ -518,14 +549,7 @@ impl EvolutionEngine {
         let mut pending_fb = 0usize;
 
         let update_hof = |hof: &mut Vec<EvaluatedGenome>, pop: &[EvaluatedGenome]| {
-            let mut seen: FxHashSet<u64> = hof.iter().map(|e| e.structural_hash).collect();
-            for ev in pop {
-                if seen.insert(ev.structural_hash) {
-                    hof.push(ev.clone());
-                }
-            }
-            hof.sort_by(|a, b| b.fitness.partial_cmp(&a.fitness).unwrap_or(Ordering::Equal));
-            hof.truncate(config.hall_of_fame_size.max(1));
+            merge_into_hof(hof, pop, config.hall_of_fame_size, None);
         };
 
         for gen_idx in 0..gens {

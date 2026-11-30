@@ -78,7 +78,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 ## Evolutionary Engine & Strategy Diversity
 
 - [ ] **Multi-Timeframe (MTF) Context:** Combine fast-timeframe entry triggers (e.g., `5m`) with higher-timeframe trend/regime filters (`60m` or `Daily` resampled without look-ahead bias).
-- [x] **Top-N Rule & Behavioral Deduplication:** Deduplicate Top-N strategies by `rule_hash` (ignoring SL/TP micro-tweaks) and daily PnL correlation (`top_n_dedup_rules`, `top_n_max_correlation`) so report tabs represent distinct trading edges.
+- [x] **Top-N & Rust HoF Rule/Behavioral Deduplication:** Deduplicate Rust `Hall of Fame` by `rule_hash` (keeping only the highest-fitness SL/TP variant per rule) and deduplicate Python Top-N strategies by `rule_hash` and daily PnL correlation (`top_n_dedup_rules`, `top_n_max_correlation`) so report tabs represent distinct trading edges.
 - [ ] **In-Evolution Fitness Sharing / Phenotypic Deduplication:** Penalize or deduplicate correlated daily PnL curves *during* evolution generations and inside Hall of Fame maintenance.
 - [ ] **Warm-Start / Seeded Populations:** Seed Generation 0 from previously saved `best_genome.json` strategies or user-defined templates.
 - [x] **Oversampled Initial Generation (Gen-0 Filtering):** Generate a much larger Generation 0 (e.g., via `initial_population_size` or a multiplier), evaluate all initial candidates, and select only the top percentage (or `population_size` survivors) to seed Generation 1, keeping `population_size` constant from Generation 1 onward.

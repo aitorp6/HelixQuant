@@ -460,4 +460,29 @@ impl StrategyGenome {
         self.session.allowed_days_mask.hash(&mut h);
         h.finish()
     }
+
+    /// Hash only AST rules, direction, and session, ignoring risk parameters (SL/TP/trailing/BE/max_bars).
+    pub fn rule_hash(&self) -> u64 {
+        let mut h = FxHasher::default();
+        self.direction.hash(&mut h);
+        for (tag, expr) in [
+            (0u8, &self.entry_long),
+            (1u8, &self.entry_short),
+            (2u8, &self.exit_long),
+            (3u8, &self.exit_short),
+        ] {
+            tag.hash(&mut h);
+            if let Some(e) = expr {
+                1u8.hash(&mut h);
+                e.structural_hash_into(&mut h);
+            } else {
+                0u8.hash(&mut h);
+            }
+        }
+        self.session.entry_start_min.hash(&mut h);
+        self.session.entry_end_min.hash(&mut h);
+        self.session.eod_flat_min.hash(&mut h);
+        self.session.allowed_days_mask.hash(&mut h);
+        h.finish()
+    }
 }

@@ -349,11 +349,17 @@ mod tests {
         }
 
         let mut seen_hashes = HashSet::new();
+        let mut seen_rule_hashes = HashSet::new();
         for ev in &res.hall_of_fame {
             assert!(
                 seen_hashes.insert(ev.structural_hash),
                 "Duplicate structural_hash in Hall of Fame: {}",
                 ev.structural_hash
+            );
+            assert!(
+                seen_rule_hashes.insert(ev.genome.rule_hash()),
+                "Duplicate rule_hash in Hall of Fame: {}",
+                ev.genome.rule_hash()
             );
         }
         for w in res.hall_of_fame.windows(2) {
