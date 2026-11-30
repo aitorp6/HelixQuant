@@ -294,6 +294,89 @@ def show(
     console.print(Panel(readable, title=f"Rules Rank #{rank}", border_style="blue"))
 
 
+def _fmt_hhmm(minutes: int) -> str:
+    h, m = divmod(int(minutes), 60)
+    return f"{h:02d}:{m:02d}"
+
+
+def _print_run_summary_banner(cfg: RunConfig, mode_label: str) -> None:
+    evo = cfg.evolution
+    gram = cfg.grammar
+    fit = cfg.fitness
+
+    inst_label = (
+        cfg.instrument
+        if isinstance(cfg.instrument, str)
+        else getattr(cfg.instrument, "symbol", "CUSTOM")
+    )
+    gen0_mult = evo.initial_population_multiplier
+    gen0_size = round(evo.population_size * gen0_mult)
+    pop_str = (
+        f"{evo.population_size} (Gen-0: {gen0_size}, {gen0_mult:g}x)"
+        if gen0_mult > 1.0
+        else f"{evo.population_size}"
+    )
+
+    fb_str = (
+        f"every {evo.fresh_blood_interval}g ({evo.fresh_blood_ratio:.0%})"
+        if evo.fresh_blood_interval > 0
+        else "off"
+    )
+    stag_str = (
+        f"{evo.stagnation_generations}g ({evo.stagnation_replace_ratio:.0%})"
+        if evo.stagnation_generations > 0
+        else "off"
+    )
+
+    if cfg.islands.enabled and cfg.islands.islands:
+        n_isl = len(cfg.islands.islands)
+        default_isl_pop = max(8, evo.population_size // max(1, n_isl))
+        isl_parts = []
+        for isl in cfg.islands.islands:
+            ipop = max(4, isl.population_size if isl.population_size is not None else default_isl_pop)
+            imult = (
+                isl.initial_population_multiplier
+                if isl.initial_population_multiplier is not None
+                else gen0_mult
+            )
+            if imult > 1.0:
+                isl_parts.append(f"{isl.name}(pop={ipop}, gen0={round(ipop * imult)})")
+            else:
+                isl_parts.append(f"{isl.name}(pop={ipop})")
+        islands_str = (
+            f"{n_isl} ({cfg.islands.topology}, {cfg.islands.migration_mode}, "
+            f"{cfg.islands.migration_count} every {cfg.islands.migration_interval}g): "
+            + ", ".join(isl_parts)
+        )
+    else:
+        islands_str = "disabled (single population)"
+
+    if fit.mode == "scalar":
+        fit_detail = ", ".join(f"{w.metric}:{w.weight:g}" for w in fit.scalar_weights)
+    else:
+        fit_detail = ", ".join(f"{o.metric}({o.direction[:3]})" for o in fit.nsga2_objectives)
+
+    eod_str = _fmt_hhmm(gram.eod_flat_min) if gram.eod_flat_min is not None else "none"
+    session_str = f"{_fmt_hhmm(gram.entry_start_min)}-{_fmt_hhmm(gram.entry_end_min)} (eod_flat={eod_str})"
+
+    grid = Table.grid(padding=(0, 2))
+    grid.add_column(style="bold cyan", no_wrap=True)
+    grid.add_column()
+    grid.add_row("Experiment:", f"{cfg.experiment_name} ({mode_label}) | Instrument: {inst_label} x{cfg.backtest.contracts} (${cfg.backtest.initial_capital:,.0f})")
+    grid.add_row("Evolution:", f"{evo.generations} generations | pop={pop_str} | elites={evo.elite_count} | HoF={evo.hall_of_fame_size}")
+    grid.add_row("Operators:", f"cx={evo.crossover_prob:.2f} | mut={evo.mutation_prob:.2f} | tourn={evo.tournament_size} | fresh_blood={fb_str} | stagnation={stag_str}")
+    grid.add_row("Islands:", islands_str)
+    grid.add_row("Fitness:", f"{fit.mode} [{fit_detail}] | min_trades={fit.min_trades} | max_dd={fit.max_drawdown_pct_limit:g}%")
+    grid.add_row("Grammar:", f"{gram.direction} | depth={gram.max_depth} | nodes={gram.max_nodes} | session={session_str}")
+    if mode_label == "Walk-Forward":
+        wf = cfg.walk_forward
+        wf_type = "anchored" if wf.anchored else "rolling"
+        grid.add_row("Walk-Forward:", f"{wf.n_splits} splits | {wf_type} | train_ratio={wf.train_ratio:.0%}")
+    grid.add_row("Seeds:", f"evolution={evo.seed} | monte_carlo={cfg.monte_carlo.seed}")
+
+    console.print(Panel(grid, title=f"[bold]HelixQuant — {mode_label}[/bold]", border_style="cyan"))
+
+
 @app.command()
 def run(
     config: Path = typer.Argument(..., help="Path to YAML configuration file"),
@@ -306,9 +389,7 @@ def run(
     """Run genetic evolution + OOS/Monte Carlo/Sensitivity validation + HTML report."""
     raw_cfg, _ = _load_and_validate_or_exit(config)
     cfg = _apply_seed_override(raw_cfg, seed)
-    console.print(
-        f"[cyan]Seeds:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
-    )
+    _print_run_summary_banner(cfg, "Evolution")
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -345,9 +426,7 @@ def walk_forward(
     """Run full Walk-Forward validation."""
     raw_cfg, _ = _load_and_validate_or_exit(config)
     cfg = _apply_seed_override(raw_cfg, seed)
-    console.print(
-        f"[cyan]Seeds:[/cyan] evolution={cfg.evolution.seed} | monte_carlo={cfg.monte_carlo.seed}"
-    )
+    _print_run_summary_banner(cfg, "Walk-Forward")
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),

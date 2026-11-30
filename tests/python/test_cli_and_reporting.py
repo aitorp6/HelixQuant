@@ -460,3 +460,53 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
     res_rep = cli_runner.invoke(app, ["report", str(edge_dir)])
     assert res_rep.exit_code == 0, res_rep.stdout
     assert (edge_dir / "report.html").is_file()
+
+
+def test_pre_run_summary_banner():
+    from rich.console import Console
+    import helixquant.cli as cli_mod
+    from helixquant.config import (
+        DataConfig,
+        EvolutionModel,
+        IslandSpecModel,
+        IslandsModel,
+        RunConfig,
+    )
+
+    buf_console = Console(record=True, width=120)
+    orig_console = cli_mod.console
+    cli_mod.console = buf_console
+    try:
+        cfg = RunConfig(
+            experiment_name="banner_test",
+            instrument="MNQ",
+            data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"),
+            evolution=EvolutionModel(
+                population_size=40,
+                generations=15,
+                initial_population_multiplier=5.0,
+                fresh_blood_interval=3,
+                stagnation_generations=5,
+                seed=777,
+            ),
+            islands=IslandsModel(
+                enabled=True,
+                topology="star",
+                migration_mode="clone",
+                islands=[
+                    IslandSpecModel(name="trend", population_size=20, initial_population_multiplier=4.0),
+                    IslandSpecModel(name="osc", population_size=20),
+                ],
+            ),
+        )
+        cli_mod._print_run_summary_banner(cfg, "Evolution")
+        out = buf_console.export_text()
+        assert "banner_test" in out
+        assert "15 generations" in out
+        assert "Gen-0: 200" in out
+        assert "trend(pop=20, gen0=80)" in out
+        assert "osc(pop=20, gen0=100)" in out
+        assert "star, clone" in out
+        assert "evolution=777" in out
+    finally:
+        cli_mod.console = orig_console
