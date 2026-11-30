@@ -332,6 +332,7 @@ pub fn random_genome<R: Rng + ?Sized>(
             allowed_days_mask: grammar.allowed_days_mask,
         },
     };
+    crate::genome::simplify::simplify_genome(&mut genome);
     sync_symmetric_genome(&mut genome, registry);
     genome
 }

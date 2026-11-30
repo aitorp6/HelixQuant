@@ -354,8 +354,8 @@ pub fn crossover_genome<R: Rng + ?Sized>(
         risk,
         session: p1.session.clone(),
     };
-    enforce_direction_rules(&mut child, rng, registry, grammar);
     simplify_genome(&mut child);
+    enforce_direction_rules(&mut child, rng, registry, grammar);
     child
 }
 
@@ -389,8 +389,8 @@ pub fn mutate_genome<R: Rng + ?Sized>(
     } else {
         out.risk = mutate_risk(&out.risk, rng, grammar);
     }
-    enforce_direction_rules(&mut out, rng, registry, grammar);
     simplify_genome(&mut out);
+    enforce_direction_rules(&mut out, rng, registry, grammar);
     out
 }
 
