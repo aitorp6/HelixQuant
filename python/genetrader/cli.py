@@ -124,7 +124,7 @@ def validate(
     """Validate YAML keys, ranges, indicators, islands, and dataset upfront."""
     cfg, meta = _load_and_validate_or_exit(config, check_csv=not skip_csv)
     csv_info = meta.get("csv_info")
-    bars_str = f"{csv_info['bars']:,} bars" if csv_info else "skipped (--skip-csv)"
+    bars_str = f"{csv_info['rows']:,} bars" if csv_info else "skipped (--skip-csv)"
     session_str = (
         f"{_format_minutes_hhmm(cfg.grammar.entry_start_min)}–"
         f"{_format_minutes_hhmm(cfg.grammar.entry_end_min)} "

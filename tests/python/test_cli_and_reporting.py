@@ -303,6 +303,13 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
     assert res_ok.exit_code == 0
     assert "Validation OK" in res_ok.stdout
 
+    res_ok_csv = cli_runner.invoke(
+        app,
+        ["validate", str(ROOT / "configs" / "mnq_15m_intraday.yaml")],
+    )
+    assert res_ok_csv.exit_code == 0, res_ok_csv.stdout
+    assert "65,820 bars" in res_ok_csv.stdout
+
     bad_yaml = tmp_path / "bad_typo.yaml"
     bad_yaml.write_text(
         "experiment_name: bad\n"
