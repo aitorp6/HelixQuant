@@ -13,7 +13,7 @@ import yaml
 
 from helixquant import engine
 from helixquant.config import RunConfig
-from helixquant.exporters import export_strategy
+from helixquant.exporters import export_strategy, sanitize_strategy_identifier
 from helixquant.reporting import build_html_report
 from helixquant.reporting.stats import compute_direction_stats
 
@@ -313,8 +313,9 @@ def run_experiment(
         if sens_res is not None:
             _save_json(strat_dir / "sensitivity.json", sens_res)
 
+        rank_strategy_name = sanitize_strategy_identifier(f"{run_dir.name}_rank_{rank_idx:02d}")
         rank_export_meta = {
-            "strategy_name": f"GT_{cfg.experiment_name}_R{rank_idx:02d}",
+            "strategy_name": rank_strategy_name,
             "instrument": inst.model_dump(),
             "contracts": cfg.backtest.contracts,
             "initial_capital": cfg.backtest.initial_capital,
@@ -323,7 +324,7 @@ def run_experiment(
         }
         for fmt in cfg.export_formats:
             content, ext = export_strategy(fmt, genome, rank_export_meta)
-            (strat_exports / f"strategy_rank_{rank_idx:02d}{ext}").write_text(
+            (strat_exports / f"{rank_strategy_name}{ext}").write_text(
                 content, encoding="utf-8"
             )
 
@@ -398,8 +399,9 @@ def run_experiment(
     (run_dir / "report.html").write_text(html_str, encoding="utf-8")
 
     # Export Rank #1 strategy in root exports/
+    best_strategy_name = sanitize_strategy_identifier(run_dir.name)
     export_meta = {
-        "strategy_name": f"GT_{cfg.experiment_name}",
+        "strategy_name": best_strategy_name,
         "instrument": inst.model_dump(),
         "contracts": cfg.backtest.contracts,
         "initial_capital": cfg.backtest.initial_capital,
@@ -410,7 +412,7 @@ def run_experiment(
     exports_dir.mkdir(parents=True, exist_ok=True)
     for fmt in cfg.export_formats:
         content, ext = export_strategy(fmt, best_genome, export_meta)
-        (exports_dir / f"best_strategy{ext}").write_text(content, encoding="utf-8")
+        (exports_dir / f"{best_strategy_name}{ext}").write_text(content, encoding="utf-8")
 
     _save_json(
         run_dir / "report_payload.json",

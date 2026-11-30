@@ -190,7 +190,9 @@ def test_runner_recreates_run_dir_if_deleted_mid_run(tmp_path: Path):
     assert (run_dir / "hall_of_fame.json").exists()
     assert (run_dir / "history.csv").exists()
     assert (run_dir / "report.html").exists()
-    assert (run_dir / "exports" / "best_strategy.json").exists()
+    from helixquant.exporters import sanitize_strategy_identifier
+    best_name = sanitize_strategy_identifier(run_dir.name)
+    assert (run_dir / "exports" / f"{best_name}.json").exists()
 
 
 def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
@@ -211,12 +213,16 @@ def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
     )
     run_dir = run_experiment(cfg)
     assert (run_dir / "strategies_summary.json").exists()
+    from helixquant.exporters import sanitize_strategy_identifier
     for rank in (1, 2, 3):
         sdir = run_dir / "strategies" / f"rank_{rank:02d}"
+        rname = sanitize_strategy_identifier(f"{run_dir.name}_rank_{rank:02d}")
         assert (sdir / "genome.json").exists()
         assert (sdir / "metrics.json").exists()
-        assert (sdir / "exports" / f"strategy_rank_{rank:02d}.cs").exists()
-        assert (sdir / "exports" / f"strategy_rank_{rank:02d}.md").exists()
+        cs_path = sdir / "exports" / f"{rname}.cs"
+        assert cs_path.exists()
+        assert f"public class {rname} : Strategy" in cs_path.read_text(encoding="utf-8")
+        assert (sdir / "exports" / f"{rname}.md").exists()
 
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Global Summary" in html_text
@@ -558,3 +564,56 @@ def test_top_n_rule_hash_and_correlation_filtering():
     assert len(picked) == 2
     assert picked[0][0] == 3.0
     assert picked[1][0] == 2.5
+
+
+def test_run_named_export_cli_and_helpers(tmp_path: Path):
+    import json
+    from typer.testing import CliRunner
+    from helixquant.cli import app
+    from helixquant.exporters import derive_strategy_name_from_path
+
+    run_folder = tmp_path / "20261130_130000_mnq_short"
+    rank_dir = run_folder / "strategies" / "rank_02"
+    rank_dir.mkdir(parents=True)
+    genome_file = rank_dir / "genome.json"
+    genome_file.write_text(
+        json.dumps(
+            {
+                "schema_version": "1.0",
+                "direction": "ShortOnly",
+                "entry_long": None,
+                "entry_short": {
+                    "Cmp": {
+                        "left": {"indicator": "Close", "params": [], "shift": 0},
+                        "op": "Lt",
+                        "right": {"Series": {"indicator": "Open", "params": [], "shift": 0}},
+                    }
+                },
+                "exit_long": None,
+                "exit_short": None,
+                "risk": {
+                    "stop_loss": {"Ticks": 20},
+                    "take_profit": {"Ticks": 40},
+                    "trailing_stop": "None",
+                    "breakeven_trigger": "None",
+                    "max_bars_in_trade": None,
+                },
+                "session": {
+                    "entry_start_min": 570,
+                    "entry_end_min": 945,
+                    "eod_flat_min": 960,
+                    "allowed_days_mask": 127,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    expected_name = derive_strategy_name_from_path(genome_file)
+    assert expected_name == "Strat_20261130_130000_mnq_short_rank_02"
+
+    res = CliRunner().invoke(app, ["export", str(genome_file), "-f", "ninjascript"])
+    assert res.exit_code == 0, res.stdout
+    out_cs = rank_dir / f"{expected_name}.cs"
+    assert out_cs.is_file()
+    assert f"public class {expected_name} : Strategy" in out_cs.read_text(encoding="utf-8")

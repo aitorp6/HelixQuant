@@ -18,7 +18,12 @@ from helixquant.config import (
     parse_seed_value,
     validate_run_config_environment,
 )
-from helixquant.exporters import export_strategy, list_exporters
+from helixquant.exporters import (
+    derive_strategy_name_from_path,
+    export_strategy,
+    list_exporters,
+    sanitize_strategy_identifier,
+)
 from helixquant.reporting import build_html_report
 from helixquant.runner import run_experiment, run_walk_forward_experiment
 
@@ -489,19 +494,28 @@ def export(
     genome_path: Path = typer.Argument(..., help="Path to genome JSON file"),
     fmt: str = typer.Option("readable", "--format", "-f", help=f"Format: {', '.join(list_exporters())}"),
     output: Path | None = typer.Option(None, "--output", "-o", help="Output file path"),
-    strategy_name: str = typer.Option("HelixQuantStrategy", "--name"),
+    strategy_name: str | None = typer.Option(
+        None,
+        "--name",
+        help="Strategy/class name (defaults to parent run/strategy folder name).",
+    ),
 ) -> None:
     """Export a strategy to JSON, YAML, readable Markdown, Python, or NinjaScript NT8."""
     raw = json.loads(genome_path.read_text(encoding="utf-8"))
     genome = raw["genome"] if "genome" in raw else raw
     meta = raw.get("metadata", {})
-    meta["strategy_name"] = strategy_name
+    resolved_name = (
+        sanitize_strategy_identifier(strategy_name)
+        if strategy_name
+        else derive_strategy_name_from_path(genome_path)
+    )
+    meta["strategy_name"] = resolved_name
     content, ext = export_strategy(fmt, genome, meta)
     if output is not None:
         output.write_text(content, encoding="utf-8")
         console.print(f"[green]Exported to:[/green] {output}")
     else:
-        default_out = genome_path.with_suffix(ext)
+        default_out = genome_path.parent / f"{resolved_name}{ext}"
         default_out.write_text(content, encoding="utf-8")
         console.print(f"[green]Exported ({fmt}) to:[/green] {default_out}")
 
