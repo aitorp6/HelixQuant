@@ -294,4 +294,60 @@ mod tests {
         assert_eq!(wf_anch[3].train_start, 0);
         assert_eq!(wf_anch[3].train_end, 25000);
     }
+
+    #[test]
+    fn test_csv_and_split_edge_cases() {
+        use std::io::Write;
+
+        let tmp_dir = std::env::temp_dir();
+
+        // 1. Malformed CSV row (invalid float)
+        let bad_csv = tmp_dir.join("helixquant_test_malformed.csv");
+        {
+            let mut f = std::fs::File::create(&bad_csv).unwrap();
+            writeln!(f, "DateTime,Open,High,Low,Close,Volume").unwrap();
+            writeln!(f, "2024-01-02 09:30:00,4000.0,4001.0,3999.0,4000.5,100").unwrap();
+            writeln!(f, "2024-01-02 09:45:00,not_a_num,4001.0,3999.0,4000.5,100").unwrap();
+        }
+        let err_bad = load_csv(&bad_csv, Some("MES"));
+        assert!(err_bad.is_err());
+        let _ = std::fs::remove_file(&bad_csv);
+
+        // 2. Non-monotonic timestamps -> fails MarketData::from_bars or loads/rejects cleanly
+        let non_mono_csv = tmp_dir.join("helixquant_test_nonmono.csv");
+        {
+            let mut f = std::fs::File::create(&non_mono_csv).unwrap();
+            writeln!(f, "DateTime,Open,High,Low,Close,Volume").unwrap();
+            writeln!(f, "2024-01-02 10:00:00,4000.0,4001.0,3999.0,4000.5,100").unwrap();
+            writeln!(f, "2024-01-02 09:30:00,4000.0,4001.0,3999.0,4000.5,100").unwrap();
+        }
+        // Check behavior: either returns Err or loads without panicking
+        let res_nm = load_csv(&non_mono_csv, Some("MES"));
+        let _ = std::fs::remove_file(&non_mono_csv);
+        assert!(res_nm.is_err() || res_nm.unwrap().len() == 2);
+
+        // 3. Short dataset edge cases for split_chronological & walk_forward_windows
+        let short_bars: Vec<_> = (0..6)
+            .map(|i| (i as i64 * 900, 0, (600 + i * 15) as u16, 1, 4000.0, 4001.0, 3999.0, 4000.5, 100.0))
+            .collect();
+        let md_short = MarketData::from_bars("MES", 15, short_bars).unwrap();
+        assert!(md_short.walk_forward_windows(4, 10, 5, false).is_err());
+        assert!(md_short.split_chronological(0.6, 0.2).is_err());
+
+        // 4. Anchored Walk-Forward window boundaries
+        let long_bars: Vec<_> = (0..100)
+            .map(|i| (i as i64 * 900, (i / 10) as u32, ((i % 10) * 15) as u16, 1, 4000.0, 4001.0, 3999.0, 4000.5, 100.0))
+            .collect();
+        let md_long = MarketData::from_bars("MES", 15, long_bars).unwrap();
+        let wf = md_long.walk_forward_windows(3, 40, 20, true).unwrap();
+        assert_eq!(wf.len(), 3);
+        for (idx, w) in wf.iter().enumerate() {
+            assert_eq!(w.train_start, 0, "Anchored fold {idx} must start at 0");
+            assert_eq!(w.train_end, w.test_start);
+            assert!(w.test_end <= md_long.len());
+        }
+        assert_eq!(wf[0].train_end, 40);
+        assert_eq!(wf[1].train_end, 60);
+        assert_eq!(wf[2].train_end, 80);
+    }
 }

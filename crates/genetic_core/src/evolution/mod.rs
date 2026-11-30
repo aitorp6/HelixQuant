@@ -160,4 +160,235 @@ mod tests {
         assert_eq!(res.history[2].fresh_blood_injected, 0);
         assert_eq!(res.history[3].fresh_blood_injected, 6);
     }
+
+    fn collect_expr_indicators_and_shifts(expr: &crate::genome::ast::BoolExpr, inds: &mut Vec<String>, shifts: &mut Vec<u8>) {
+        use crate::genome::ast::{BoolExpr, Operand};
+        match expr {
+            BoolExpr::And(a, b) | BoolExpr::Or(a, b) => {
+                collect_expr_indicators_and_shifts(a, inds, shifts);
+                collect_expr_indicators_and_shifts(b, inds, shifts);
+            }
+            BoolExpr::Not(a) => collect_expr_indicators_and_shifts(a, inds, shifts),
+            BoolExpr::Cmp { left, right, .. } => {
+                inds.push(left.indicator.clone());
+                shifts.push(left.shift);
+                if let Operand::Series(r) = right {
+                    inds.push(r.indicator.clone());
+                    shifts.push(r.shift);
+                }
+            }
+            BoolExpr::Cross { left, right, .. } => {
+                inds.push(left.indicator.clone());
+                shifts.push(left.shift);
+                if let Operand::Series(r) = right {
+                    inds.push(r.indicator.clone());
+                    shifts.push(r.shift);
+                }
+            }
+            BoolExpr::Rising { series, .. } | BoolExpr::Falling { series, .. } => {
+                inds.push(series.indicator.clone());
+                shifts.push(series.shift);
+            }
+        }
+    }
+
+    #[test]
+    fn test_operator_invariants_1000_cycles() {
+        use super::operators::{crossover_genome, mutate_genome};
+        use crate::genome::ast::{StopSpec, TradeDirection};
+        use crate::genome::generator::{random_genome, GrammarConfig};
+        use rand::SeedableRng;
+        use rand_chacha::ChaCha8Rng;
+
+        let reg = IndicatorRegistry::with_builtins();
+        let mut rng = ChaCha8Rng::seed_from_u64(424242);
+
+        let configs = vec![
+            GrammarConfig {
+                max_depth: 3,
+                max_nodes: 10,
+                max_shift: 2,
+                allow_exit_rules: true,
+                direction: TradeDirection::LongShort,
+                sl_ticks_range: (10, 24),
+                tp_ticks_range: (20, 48),
+                allow_atr_stops: false,
+                allow_trailing: false,
+                allow_breakeven: false,
+                enabled_indicators: vec!["Close".into(), "EMA".into(), "RSI".into(), "ADX".into()],
+                ..Default::default()
+            },
+            GrammarConfig {
+                max_depth: 4,
+                max_nodes: 12,
+                max_shift: 1,
+                allow_exit_rules: true,
+                direction: TradeDirection::LongShortSymmetric,
+                sl_ticks_range: (8, 32),
+                tp_ticks_range: (16, 64),
+                allow_atr_stops: true,
+                allow_trailing: true,
+                allow_breakeven: true,
+                enabled_indicators: vec!["Close".into(), "SMA".into(), "ATR".into(), "StochK".into()],
+                ..Default::default()
+            },
+        ];
+
+        for grammar in &configs {
+            let mut pop: Vec<_> = (0..16)
+                .map(|_| random_genome(&mut rng, &reg, grammar))
+                .collect();
+
+            for cycle in 0..650 {
+                let p1 = &pop[cycle % pop.len()];
+                let p2 = &pop[(cycle * 7 + 3) % pop.len()];
+                let child = crossover_genome(p1, p2, &mut rng, &reg, grammar);
+                let mutant = mutate_genome(&child, &mut rng, &reg, grammar);
+
+                for (tag, g) in [("crossover", &child), ("mutate", &mutant)] {
+                    g.validate_types(&reg)
+                        .unwrap_or_else(|e| panic!("{tag} cycle {cycle} failed type validation: {e}"));
+
+                    for expr in [&g.entry_long, &g.entry_short, &g.exit_long, &g.exit_short]
+                        .into_iter()
+                        .flatten()
+                    {
+                        assert!(
+                            expr.depth() <= grammar.max_depth,
+                            "{tag} depth {} > {}",
+                            expr.depth(),
+                            grammar.max_depth
+                        );
+                        assert!(
+                            expr.node_count() <= grammar.max_nodes,
+                            "{tag} nodes {} > {}",
+                            expr.node_count(),
+                            grammar.max_nodes
+                        );
+                        let mut inds = Vec::new();
+                        let mut shifts = Vec::new();
+                        collect_expr_indicators_and_shifts(expr, &mut inds, &mut shifts);
+                        for ind in inds {
+                            assert!(
+                                grammar.enabled_indicators.contains(&ind),
+                                "{tag} used non-whitelisted indicator {ind}"
+                            );
+                        }
+                        for sh in shifts {
+                            assert!(
+                                sh <= grammar.max_shift,
+                                "{tag} shift {sh} > {}",
+                                grammar.max_shift
+                            );
+                        }
+                    }
+
+                    if let StopSpec::Ticks(t) = g.risk.stop_loss {
+                        assert!(
+                            t >= grammar.sl_ticks_range.0 && t <= grammar.sl_ticks_range.1,
+                            "{tag} SL ticks {t} out of range"
+                        );
+                    }
+                    if let StopSpec::Ticks(t) = g.risk.take_profit {
+                        assert!(
+                            t >= grammar.tp_ticks_range.0 && t <= grammar.tp_ticks_range.1,
+                            "{tag} TP ticks {t} out of range"
+                        );
+                    }
+                    if !grammar.allow_atr_stops {
+                        assert!(!matches!(g.risk.stop_loss, StopSpec::AtrMultiple { .. }));
+                        assert!(!matches!(g.risk.take_profit, StopSpec::AtrMultiple { .. }));
+                    }
+                    if !grammar.allow_trailing {
+                        assert_eq!(g.risk.trailing_stop, StopSpec::None);
+                    }
+                    if !grammar.allow_breakeven {
+                        assert_eq!(g.risk.breakeven_trigger, StopSpec::None);
+                    }
+                }
+                let idx = cycle % pop.len();
+                pop[idx] = mutant;
+            }
+        }
+    }
+
+    #[test]
+    fn test_elitism_hof_uniqueness_and_penalties() {
+        use super::fitness::{score_scalar, FitnessConfig, MetricName, ScalarWeight};
+        use crate::backtest::metrics::BacktestMetrics;
+        use std::collections::HashSet;
+
+        // 1. Elitism & HoF uniqueness under aggressive Fresh Blood + Stagnation
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
+            .unwrap()
+            .slice(0, 2500)
+            .unwrap();
+        let reg = IndicatorRegistry::with_builtins();
+        let mut cfg = EvolutionConfig::default();
+        cfg.population_size = 20;
+        cfg.generations = 6;
+        cfg.elite_count = 3;
+        cfg.hall_of_fame_size = 10;
+        cfg.fresh_blood_interval = 1;
+        cfg.fresh_blood_ratio = 0.30;
+        cfg.stagnation_generations = 1;
+        cfg.stagnation_replace_ratio = 0.40;
+        cfg.seed = 555;
+        cfg.backtest.instrument = InstrumentSpec::mnq();
+        cfg.fitness.min_trades = 5;
+
+        let res = EvolutionEngine::run(&md, &reg, &cfg, |_| {}).unwrap();
+        for w in res.history.windows(2) {
+            assert!(
+                w[1].best_fitness >= w[0].best_fitness - 1e-12,
+                "Scalar elite regressed from {} to {}",
+                w[0].best_fitness,
+                w[1].best_fitness
+            );
+        }
+
+        let mut seen_hashes = HashSet::new();
+        for ev in &res.hall_of_fame {
+            assert!(
+                seen_hashes.insert(ev.structural_hash),
+                "Duplicate structural_hash in Hall of Fame: {}",
+                ev.structural_hash
+            );
+        }
+        for w in res.hall_of_fame.windows(2) {
+            assert!(w[0].fitness >= w[1].fitness - 1e-12);
+        }
+        assert!(
+            (res.hall_of_fame[0].fitness - res.history.last().unwrap().best_fitness).abs() < 1e-12
+        );
+
+        // 2. Deterministic penalties: min_trades, max_drawdown_pct_limit, parsimony_coeff
+        let fcfg = FitnessConfig {
+            scalar_weights: vec![ScalarWeight { metric: MetricName::Sharpe, weight: 1.0 }],
+            min_trades: 20,
+            max_drawdown_pct_limit: 25.0,
+            parsimony_coeff: 0.05,
+            ..Default::default()
+        };
+
+        let mut m = BacktestMetrics::default();
+        m.total_trades = 10;
+        m.sharpe = 2.0;
+        m.max_drawdown_pct = 5.0;
+        // 10 / 20 = 0.5 -> -1000 + 0.5 * 500 = -750.0
+        assert!((score_scalar(&m, 5, &fcfg) - (-750.0)).abs() < 1e-12);
+
+        m.total_trades = 25;
+        m.max_drawdown_pct = 30.0; // exceeds 25.0 by 5.0 -> -500 - 5*10 = -550.0
+        assert!((score_scalar(&m, 5, &fcfg) - (-550.0)).abs() < 1e-12);
+
+        m.max_drawdown_pct = 10.0;
+        let s_small = score_scalar(&m, 4, &fcfg);
+        let s_large = score_scalar(&m, 14, &fcfg);
+        // 2.0 - 0.05*4 = 1.80 vs 2.0 - 0.05*14 = 1.30
+        assert!((s_small - 1.80).abs() < 1e-12);
+        assert!((s_large - 1.30).abs() < 1e-12);
+        assert!((s_small - s_large - 0.50).abs() < 1e-12);
+    }
 }

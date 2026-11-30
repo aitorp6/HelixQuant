@@ -78,6 +78,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Multi-Timeframe (MTF) Context:** Combine fast-timeframe entry triggers (e.g., `5m`) with higher-timeframe trend/regime filters (`60m` or `Daily` resampled without look-ahead bias).
 - [ ] **Behavioral / Phenotypic Deduplication:** Deduplicate Hall of Fame and Top-N strategies by daily PnL / trade-overlap correlation (not just AST `structural_hash`) so every report tab represents a genuinely distinct trading edge.
 - [ ] **Warm-Start / Seeded Populations:** Seed Generation 0 from previously saved `best_genome.json` strategies or user-defined templates.
+- [ ] **Oversampled Initial Generation (Gen-0 Filtering):** Generate a much larger Generation 0 (e.g., via `initial_population_size` or a multiplier), evaluate all initial candidates, and select only the top percentage (or `population_size` survivors) to seed Generation 1, keeping `population_size` constant from Generation 1 onward.
 - [ ] **Selective Parameter Fine-Tuning (`helixquant tune`):** Load an existing `genome.json`, lock its AST rule structure (and any user-pinned parameters), and run genetic/evolutionary optimization strictly over a chosen subset of parameters (indicator periods, shifts, thresholds, SL/TP/trailing/breakeven/`max_bars_in_trade`, or session windows).
 - [ ] **Checkpointing & Resume:** Periodically checkpoint population state during long runs so interrupted experiments can resume cleanly.
 
@@ -121,19 +122,19 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 ## Testing & Quality Assurance
 
 ### Backtest Engine & Metrics (`crates/genetic_core/src/backtest/`)
-- [ ] **Breakeven & Trailing Stop Tests:** Verify exact trigger thresholds, offset handling, monotonic trailing ratcheting (never moves backward), and `j + 1` next-bar activation for both Long and Short.
-- [ ] **ATR Stops, Time Stops & Signal Exits:** Test `StopSpec::AtrMultiple` tick-rounding, `max_bars` forced exit, and `exit_long` / `exit_short` queuing on bar `i` close with `Open[i + 1]` fill + slippage.
-- [ ] **Short-Side, Gap & Session Edge Cases:** Explicit Short gap-stop (`Open >= SL`), Short conservative tie-break (SL before TP), `contracts > 1` scaling, overnight windows (`entry_start_min > entry_end_min`), `allowed_days_mask` day filtering, and open-at-end-of-data MTM behavior.
-- [ ] **Metrics Edge Cases (`metrics.rs`):** Verify 0 trades, 1 trade, all-win / all-loss runs, and zero-variance daily equity (Sharpe, Sortino, Calmar, Profit Factor, Equity $R^2$ without NaN/Inf).
+- [x] **Breakeven & Trailing Stop Tests:** Verify exact trigger thresholds, offset handling, monotonic trailing ratcheting (never moves backward), and `j + 1` next-bar activation for both Long and Short.
+- [x] **ATR Stops, Time Stops & Signal Exits:** Test `StopSpec::AtrMultiple` tick-rounding, `max_bars` forced exit, and `exit_long` / `exit_short` queuing on bar `i` close with `Open[i + 1]` fill + slippage.
+- [x] **Short-Side, Gap & Session Edge Cases:** Explicit Short gap-stop (`Open >= SL`), Short conservative tie-break (SL before TP), `contracts > 1` scaling, overnight windows (`entry_start_min > entry_end_min`), `allowed_days_mask` day filtering, and open-at-end-of-data MTM behavior.
+- [x] **Metrics Edge Cases (`metrics.rs`):** Verify 0 trades, 1 trade, all-win / all-loss runs, and zero-variance daily equity (Sharpe, Sortino, Calmar, Profit Factor, Equity $R^2$ without NaN/Inf).
 
 ### Genetic Engine & AST Operators (`crates/genetic_core/src/evolution/`, `genome/`)
-- [ ] **Operator Invariant Fuzz/Property Tests:** Run 1,000+ crossover and mutation cycles verifying `max_depth`, `max_nodes`, `max_shift`, domain type-safety, `enabled_indicators` whitelist, and `sl_ticks_range` / `tp_ticks_range` / `allow_*` bounds are never violated.
-- [ ] **Elitism, HoF & Penalty Tests:** Assert elites never regress in scalar mode (even with Fresh Blood / Stagnation active), HoF retains the all-time best without duplicate `structural_hash`es, and `min_trades` / `max_drawdown_pct_limit` / `parsimony_coeff` penalties behave deterministically.
-- [ ] **Island Model Coverage:** Test `clone` migration mode, `star` / `all_to_all` topologies, and per-island `stagnation_generations` + `grammar`/`fitness` override isolation.
+- [x] **Operator Invariant Fuzz/Property Tests:** Run 1,000+ crossover and mutation cycles verifying `max_depth`, `max_nodes`, `max_shift`, domain type-safety, `enabled_indicators` whitelist, and `sl_ticks_range` / `tp_ticks_range` / `allow_*` bounds are never violated.
+- [x] **Elitism, HoF & Penalty Tests:** Assert elites never regress in scalar mode (even with Fresh Blood / Stagnation active), HoF retains the all-time best without duplicate `structural_hash`es, and `min_trades` / `max_drawdown_pct_limit` / `parsimony_coeff` penalties behave deterministically.
+- [x] **Island Model Coverage:** Test `clone` migration mode, `star` / `all_to_all` topologies, and per-island `stagnation_generations` + `grammar`/`fitness` override isolation.
 
 ### Indicators & Data Loader (`crates/genetic_core/src/indicators/`, `data/`)
-- [ ] **Full 32-Indicator Reference & No-Lookahead Tests:** Add numerical reference tests for remaining indicators (`StochK`/`StochD`, `CCI`, `ROC`, `Donchian*`, `Keltner*`, `BBWidth`, `ATRSMA`, `VolumeSMA`, `BarRange`) and verify appending/mutating future bars `> i` never alters values at bar `i`.
-- [ ] **CSV & Split Edge Cases:** Malformed rows, non-monotonic timestamps, short datasets, and `anchored: true` Walk-Forward window boundaries.
+- [x] **Full 32-Indicator Reference & No-Lookahead Tests:** Add numerical reference tests for remaining indicators (`StochK`/`StochD`, `CCI`, `ROC`, `Donchian*`, `Keltner*`, `BBWidth`, `ATRSMA`, `VolumeSMA`, `BarRange`) and verify appending/mutating future bars `> i` never alters values at bar `i`.
+- [x] **CSV & Split Edge Cases:** Malformed rows, non-monotonic timestamps, short datasets, and `anchored: true` Walk-Forward window boundaries.
 
 ### Python CLI, Runner & Exporter Parity (`tests/python/`)
 - [x] **CLI End-to-End Tests:** Cover `helixquant walk-forward`, `helixquant backtest`, `helixquant report`, and `helixquant export` (all 5 formats) via `CliRunner`.

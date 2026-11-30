@@ -735,4 +735,46 @@ mod tests {
         assert_eq!(res.history[0].fresh_blood_injected, 0);
         assert!(res.history[2].fresh_blood_injected > 0);
     }
+
+    #[test]
+    fn test_islands_clone_star_all_to_all_and_stagnation() {
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
+            .unwrap()
+            .slice(0, 2000)
+            .unwrap();
+        let reg = IndicatorRegistry::with_builtins();
+
+        // 1. Star & AllToAll topologies with Clone migration mode
+        for topo in [MigrationTopology::Star, MigrationTopology::AllToAll] {
+            let mut cfg = sample_islands_cfg(topo, MigrationMode::Clone);
+            cfg.generations = 4;
+            let res = EvolutionEngine::run(&md, &reg, &cfg, |_| {}).unwrap();
+            assert_eq!(res.history.len(), 4);
+            assert_eq!(res.history[0].island_stats.len(), 3);
+            assert!(!res.hall_of_fame.is_empty());
+            for ev in &res.hall_of_fame {
+                ev.genome.validate_types(&reg).unwrap();
+            }
+        }
+
+        // 2. Per-island stagnation_generations override on flat data + grammar override isolation
+        let flat_bars: Vec<_> = (0..300)
+            .map(|i| (i as i64 * 3600, (i / 10) as u32, ((i % 10) * 60) as u16, 1, 4000.0, 4000.0, 4000.0, 4000.0, 100.0))
+            .collect();
+        let md_flat = MarketData::from_bars("MES", 60, flat_bars).unwrap();
+        let mut cfg_stag = sample_islands_cfg(MigrationTopology::Ring, MigrationMode::Clone);
+        cfg_stag.generations = 5;
+        cfg_stag.backtest.warmup_bars = 10;
+        if let Some(isl) = cfg_stag.islands.as_mut() {
+            isl.migration_interval = 10; // disable migration so island grammar stays isolated
+            isl.islands[0].stagnation_generations = Some(1);
+            isl.islands[0].stagnation_replace_ratio = Some(0.5); // 50% of 12 = 6
+            isl.islands[1].stagnation_generations = Some(0); // disabled on island 1
+        }
+        let res_stag = EvolutionEngine::run(&md_flat, &reg, &cfg_stag, |_| {}).unwrap();
+        assert_eq!(res_stag.history[0].fresh_blood_injected, 0);
+        // Gen 0 sets best (stag=0), Gen 1 stag=1 -> injects 6 on island 0 in Gen 2
+        assert_eq!(res_stag.history[2].fresh_blood_injected, 6);
+    }
 }

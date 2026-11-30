@@ -1060,4 +1060,124 @@ mod tests {
         assert!(psh[9].is_nan());
         assert!(psh[10].is_finite());
     }
+
+    #[test]
+    fn test_remaining_indicators_reference() {
+        let md = sample_data();
+        let reg = IndicatorRegistry::with_builtins();
+
+        // BarRange = High - Low
+        let br = reg.get("BarRange").unwrap().compute(&md, &[]);
+        for i in 0..md.len() {
+            assert!((br[i] - (md.high[i] - md.low[i])).abs() < 1e-12);
+        }
+
+        // VolumeSMA(3)
+        let vsma = reg.get("VolumeSMA").unwrap().compute(&md, &[3.0]);
+        assert!(vsma[1].is_nan());
+        assert!((vsma[2] - (100.0 + 110.0 + 120.0) / 3.0).abs() < 1e-9);
+
+        // ATRSMA(3, 3)
+        let atr3 = reg.get("ATR").unwrap().compute(&md, &[3.0]);
+        let atrsma = reg.get("ATRSMA").unwrap().compute(&md, &[3.0, 3.0]);
+        assert!(atrsma[3].is_nan());
+        let expected_atrsma4 = (atr3[2] + atr3[3] + atr3[4]) / 3.0;
+        assert!((atrsma[4] - expected_atrsma4).abs() < 1e-9);
+
+        // DonchianHigh(4) & DonchianLow(4)
+        let dh = reg.get("DonchianHigh").unwrap().compute(&md, &[4.0]);
+        let dl = reg.get("DonchianLow").unwrap().compute(&md, &[4.0]);
+        assert!(dh[2].is_nan() && dl[2].is_nan());
+        let exp_dh3 = md.high[0..4].iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        let exp_dl3 = md.low[0..4].iter().copied().fold(f64::INFINITY, f64::min);
+        assert!((dh[3] - exp_dh3).abs() < 1e-12);
+        assert!((dl[3] - exp_dl3).abs() < 1e-12);
+
+        // KeltnerUpper(5, 2.0) & KeltnerLower(5, 2.0) = EMA(5) +/- 2.0 * ATR(5)
+        let ema5 = reg.get("EMA").unwrap().compute(&md, &[5.0]);
+        let atr5 = reg.get("ATR").unwrap().compute(&md, &[5.0]);
+        let ku = reg.get("KeltnerUpper").unwrap().compute(&md, &[5.0, 2.0]);
+        let kl = reg.get("KeltnerLower").unwrap().compute(&md, &[5.0, 2.0]);
+        assert!((ku[4] - (ema5[4] + 2.0 * atr5[4])).abs() < 1e-9);
+        assert!((kl[4] - (ema5[4] - 2.0 * atr5[4])).abs() < 1e-9);
+
+        // BBWidth(5, 2.0) = (BBU - BBL) / BBM
+        let (bbu, bbm, bbl) = compute_bb(&md.close, 5, 2.0);
+        let bbw = reg.get("BBWidth").unwrap().compute(&md, &[5.0, 2.0]);
+        assert!((bbw[4] - (bbu[4] - bbl[4]) / bbm[4]).abs() < 1e-9);
+
+        // StochK(5, 3) & StochD(5, 3)
+        let sk = reg.get("StochK").unwrap().compute(&md, &[5.0, 3.0]);
+        let sd = reg.get("StochD").unwrap().compute(&md, &[5.0, 3.0]);
+        assert!(sk[3].is_nan());
+        assert!(sk[4] >= 0.0 && sk[4] <= 100.0);
+        assert!(sd[6].is_finite());
+        assert!((sd[6] - (sk[4] + sk[5] + sk[6]) / 3.0).abs() < 1e-9);
+
+        // ROC(3)
+        let roc = reg.get("ROC").unwrap().compute(&md, &[3.0]);
+        assert!(roc[2].is_nan());
+        let exp_roc3 = ((md.close[3] - md.close[0]) / md.close[0]) * 100.0;
+        assert!((roc[3] - exp_roc3).abs() < 1e-9);
+
+        // CCI(5)
+        let cci = reg.get("CCI").unwrap().compute(&md, &[5.0]);
+        assert!(cci[3].is_nan());
+        assert!(cci[4].is_finite());
+    }
+
+    #[test]
+    fn test_all_32_indicators_no_lookahead() {
+        let md_base = sample_data();
+        let mut bars_mut = Vec::new();
+        for i in 0..md_base.len() {
+            let (o, h, l, c, v) = if i < 15 {
+                (md_base.open[i], md_base.high[i], md_base.low[i], md_base.close[i], md_base.volume[i])
+            } else {
+                // Drastically mutate future bars >= 15
+                (999.0, 1050.0, 950.0, 1025.0, 99_999.0)
+            };
+            bars_mut.push((
+                md_base.timestamps[i],
+                md_base.day_index[i],
+                md_base.minutes_of_day[i],
+                md_base.day_of_week[i],
+                o,
+                h,
+                l,
+                c,
+                v,
+            ));
+        }
+        let md_future_mut = MarketData::from_bars("TEST", 60, bars_mut).unwrap();
+
+        let reg = IndicatorRegistry::with_builtins();
+        let metas = reg.list_metadata();
+        assert_eq!(metas.len(), 32);
+
+        for meta in &metas {
+            let params: Vec<f64> = meta
+                .param_specs
+                .iter()
+                .map(|sp| if sp.is_int { sp.min.min(5.0) } else { sp.min })
+                .collect();
+            let ind = reg.get(&meta.name).unwrap();
+            let s1 = ind.compute(&md_base, &params);
+            let s2 = ind.compute(&md_future_mut, &params);
+            assert_eq!(s1.len(), md_base.len());
+            for i in 0..15 {
+                if s1[i].is_nan() {
+                    assert!(s2[i].is_nan(), "{} diverged at bar {i} (NaN vs {})", meta.name, s2[i]);
+                } else {
+                    assert!(
+                        (s1[i] - s2[i]).abs() < 1e-12,
+                        "Lookahead detected in {} at bar {i}: {} vs {}",
+                        meta.name,
+                        s1[i],
+                        s2[i]
+                    );
+                }
+            }
+        }
+    }
 }
