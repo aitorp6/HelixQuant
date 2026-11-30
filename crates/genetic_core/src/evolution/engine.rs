@@ -482,6 +482,16 @@ pub(crate) fn initialize_gen0(
     Ok((selected, evals))
 }
 
+#[inline]
+fn behavior_key(m: &BacktestMetrics) -> (usize, i64, i64, i64) {
+    (
+        m.total_trades,
+        (m.net_profit * 100.0).round() as i64,
+        (m.gross_profit * 100.0).round() as i64,
+        (m.max_drawdown_usd * 100.0).round() as i64,
+    )
+}
+
 pub(crate) fn merge_into_hof(
     hof: &mut Vec<EvaluatedGenome>,
     candidates: &[EvaluatedGenome],
@@ -489,8 +499,10 @@ pub(crate) fn merge_into_hof(
     normalize_fitness: Option<&FitnessConfig>,
 ) {
     let mut rule_pos: FxHashMap<u64, usize> = FxHashMap::default();
+    let mut behav_pos: FxHashMap<(usize, i64, i64, i64), usize> = FxHashMap::default();
     for (idx, e) in hof.iter().enumerate() {
         rule_pos.insert(e.genome.rule_hash(), idx);
+        behav_pos.insert(behavior_key(&e.metrics), idx);
     }
     for ev in candidates {
         let rhash = ev.genome.rule_hash();
@@ -500,12 +512,17 @@ pub(crate) fn merge_into_hof(
             item.fitness = score_scalar(&item.metrics, nodes, fcfg);
             item.objectives = objective_vector(&item.metrics, nodes, fcfg);
         }
-        if let Some(&pos) = rule_pos.get(&rhash) {
+        let bkey = behavior_key(&item.metrics);
+        if let Some(&pos) = rule_pos.get(&rhash).or_else(|| behav_pos.get(&bkey)) {
             if item.fitness > hof[pos].fitness {
                 hof[pos] = item;
+                rule_pos.insert(rhash, pos);
+                behav_pos.insert(bkey, pos);
             }
         } else {
-            rule_pos.insert(rhash, hof.len());
+            let pos = hof.len();
+            rule_pos.insert(rhash, pos);
+            behav_pos.insert(bkey, pos);
             hof.push(item);
         }
     }

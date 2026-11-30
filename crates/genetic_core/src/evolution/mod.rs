@@ -469,4 +469,54 @@ mod tests {
         // Gen 0 = 24 + 16 = 40; Gen 1 & 2 = 2 * (8 - 2) * 2 = 24..32 -> total >= 64
         assert!(res_isl.total_evaluations >= 64);
     }
+
+    #[test]
+    fn test_hof_phenotypic_dedup_rejects_identical_metrics_clones() {
+        use super::engine::{merge_into_hof, EvaluatedGenome};
+        use crate::backtest::metrics::BacktestMetrics;
+        use crate::genome::ast::{
+            BoolExpr, CmpOp, Operand, RiskParams, SeriesRef, SessionFilter, StrategyGenome,
+            TradeDirection, CURRENT_SCHEMA_VERSION,
+        };
+
+        let make_cand = |period: f64, fit: f64| {
+            let g = StrategyGenome {
+                schema_version: CURRENT_SCHEMA_VERSION.to_string(),
+                direction: TradeDirection::LongOnly,
+                entry_long: Some(BoolExpr::Cmp {
+                    left: SeriesRef { indicator: "RSI".into(), params: vec![period], shift: 0 },
+                    op: CmpOp::Lt,
+                    right: Operand::Const(30.0),
+                }),
+                entry_short: None,
+                exit_long: None,
+                exit_short: None,
+                risk: RiskParams::default(),
+                session: SessionFilter::default(),
+            };
+            let sh = g.structural_hash();
+            let mut m = BacktestMetrics::default();
+            m.total_trades = 82;
+            m.net_profit = 1234.56;
+            m.gross_profit = 2500.00;
+            m.max_drawdown_usd = 450.25;
+            EvaluatedGenome {
+                genome: g,
+                fitness: fit,
+                objectives: vec![fit],
+                rank: 0,
+                crowding_distance: 0.0,
+                metrics: m,
+                structural_hash: sh,
+                island_name: None,
+            }
+        };
+
+        let c1 = make_cand(14.0, 1.28);
+        let c2 = make_cand(20.0, 1.35); // different rule_hash, identical behavior, higher fitness
+        let mut hof = Vec::new();
+        merge_into_hof(&mut hof, &[c1, c2], 10, None);
+        assert_eq!(hof.len(), 1);
+        assert!((hof[0].fitness - 1.35).abs() < 1e-12);
+    }
 }
