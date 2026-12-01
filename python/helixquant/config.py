@@ -281,6 +281,7 @@ class FitnessModel(BaseModel):
     min_trades: int = 20
     max_drawdown_pct_limit: float = 35.0
     parsimony_coeff: float = 0.005
+    min_profit_factor: float | None = None
 
     @model_validator(mode="after")
     def _validate_fitness(self) -> "FitnessModel":
@@ -290,6 +291,8 @@ class FitnessModel(BaseModel):
             raise ValueError(f"max_drawdown_pct_limit must be > 0, got {self.max_drawdown_pct_limit}")
         if self.parsimony_coeff < 0:
             raise ValueError(f"parsimony_coeff must be >= 0, got {self.parsimony_coeff}")
+        if self.min_profit_factor is not None and self.min_profit_factor < 0:
+            raise ValueError(f"min_profit_factor must be >= 0, got {self.min_profit_factor}")
         if self.mode == "scalar" and not self.scalar_weights:
             raise ValueError("scalar_weights cannot be empty when mode == 'scalar'")
         if self.mode == "nsga2" and len(self.nsga2_objectives) < 2:

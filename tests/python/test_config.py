@@ -170,6 +170,13 @@ def test_synthetic_validation_config_options():
     assert sv.min_val_synth_pf_quantile == "p25"
     assert sv.min_val_synth_pf == 1.05
 
+    from helixquant.config import FitnessModel
+
+    fm_pf = FitnessModel(min_profit_factor=1.0)
+    assert fm_pf.min_profit_factor == 1.0
+    with pytest.raises(ValueError, match="min_profit_factor"):
+        FitnessModel(min_profit_factor=-0.1)
+
     with pytest.raises(ValueError, match="min_val_synth_pf"):
         SyntheticValidationModel(min_val_synth_pf=0.0)
 

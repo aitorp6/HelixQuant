@@ -71,6 +71,8 @@ pub struct FitnessConfig {
     pub max_drawdown_pct_limit: f64,
     #[serde(default = "default_parsimony")]
     pub parsimony_coeff: f64,
+    #[serde(default)]
+    pub min_profit_factor: Option<f64>,
 }
 
 fn default_min_trades() -> usize { 20 }
@@ -103,6 +105,7 @@ impl Default for FitnessConfig {
             min_trades: default_min_trades(),
             max_drawdown_pct_limit: default_max_dd_pct(),
             parsimony_coeff: default_parsimony(),
+            min_profit_factor: None,
         }
     }
 }
@@ -144,6 +147,11 @@ pub fn score_scalar(metrics: &BacktestMetrics, node_count: usize, cfg: &FitnessC
     if metrics.max_drawdown_pct > cfg.max_drawdown_pct_limit {
         return -500.0 - (metrics.max_drawdown_pct - cfg.max_drawdown_pct_limit) * 10.0;
     }
+    if let Some(min_pf) = cfg.min_profit_factor {
+        if metrics.profit_factor < min_pf {
+            return -250.0 - (min_pf - metrics.profit_factor).max(0.0) * 100.0;
+        }
+    }
     let mut sum = 0.0;
     for sw in &cfg.scalar_weights {
         let val = extract_metric(metrics, node_count, sw.metric);
@@ -157,12 +165,18 @@ pub fn objective_vector(
     node_count: usize,
     cfg: &FitnessConfig,
 ) -> Vec<f64> {
+    let pf_violation = cfg
+        .min_profit_factor
+        .map(|min_pf| (min_pf - metrics.profit_factor).max(0.0))
+        .unwrap_or(0.0);
     let infeasible = metrics.total_trades < cfg.min_trades
-        || metrics.max_drawdown_pct > cfg.max_drawdown_pct_limit;
+        || metrics.max_drawdown_pct > cfg.max_drawdown_pct_limit
+        || pf_violation > 0.0;
     if infeasible {
         let penalty = 1e6
             + (cfg.min_trades.saturating_sub(metrics.total_trades) as f64) * 100.0
-            + (metrics.max_drawdown_pct - cfg.max_drawdown_pct_limit).max(0.0) * 100.0;
+            + (metrics.max_drawdown_pct - cfg.max_drawdown_pct_limit).max(0.0) * 100.0
+            + pf_violation * 100.0;
         return vec![penalty; cfg.nsga2_objectives.len().max(1)];
     }
     cfg.nsga2_objectives

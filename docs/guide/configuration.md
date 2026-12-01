@@ -60,6 +60,7 @@ fitness:
   min_trades: 30
   max_drawdown_pct_limit: 30.0
   parsimony_coeff: 0.005
+  min_profit_factor: null   # Optional hard floor during evolution (e.g. 1.0)
 
 backtest:
   initial_capital: 25000.0
@@ -183,6 +184,7 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 | `min_trades` | `int` (`20`) | Minimum trades required before applying infeasibility penalty |
 | `max_drawdown_pct_limit` | `float` (`35.0`) | Maximum allowed drawdown % before penalty |
 | `parsimony_coeff` | `float` (`0.005`) | Penalty subtracted per AST node in scalar mode |
+| `min_profit_factor` | `float \| null` (`null`) | Optional minimum Profit Factor required during evolution before applying penalty (e.g. `1.0`) |
 
 See [Metrics Reference](../reference/metrics.md) for the full list of 14 available `metric` names.
 
