@@ -829,7 +829,12 @@ def validate_run_config_environment(
             bank_p = Path(cfg.data.synthetic_bank_path)
             if not bank_p.is_file():
                 raise FileNotFoundError(f"data.synthetic_bank_path not found: {bank_p}")
-            engine.inspect_synthetic_bank(str(bank_p))
+            bank_meta = engine.inspect_synthetic_bank(str(bank_p))
+            if csv_info is not None and int(bank_meta.get("rows", -1)) != int(csv_info.get("rows", -2)):
+                raise ValueError(
+                    f"Row count mismatch: data.csv_path has {csv_info.get('rows')} rows, "
+                    f"but data.synthetic_bank_path ({bank_p}) has {bank_meta.get('rows')} rows."
+                )
 
     return {
         "experiment_name": cfg.experiment_name,
