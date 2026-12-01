@@ -173,20 +173,16 @@ pub fn ks_d_presorted(a_sorted: &[f64], s2: &[f64]) -> f64 {
     let mut j = 0usize;
 
     while i < n1 && j < n2 {
-        let f1 = ((i + 1) as f64) / (n1 as f64);
-        let f2 = ((j + 1) as f64) / (n2 as f64);
-        if a_sorted[i] <= b[j] {
-            let diff = (f1 - (j as f64) / (n2 as f64)).abs();
-            if diff > d {
-                d = diff;
-            }
+        let v = a_sorted[i].min(b[j]);
+        while i < n1 && a_sorted[i] <= v {
             i += 1;
-        } else {
-            let diff = ((i as f64) / (n1 as f64) - f2).abs();
-            if diff > d {
-                d = diff;
-            }
+        }
+        while j < n2 && b[j] <= v {
             j += 1;
+        }
+        let diff = ((i as f64) / (n1 as f64) - (j as f64) / (n2 as f64)).abs();
+        if diff > d {
+            d = diff;
         }
     }
 
@@ -862,6 +858,10 @@ mod tests {
         assert_ne!(v1, v2);
         assert_eq!(v1, r2.next_f64());
         assert_eq!(v2, r2.next_f64());
+
+        // Exact two-sample KS distance with heavy ties (e.g. 0.0 returns on 0.25-tick futures) must be 0.0
+        let tied = vec![0.0, 0.0, 0.0, 0.0, 0.001, -0.001, 0.0];
+        assert_eq!(ks_d(&tied, &tied), 0.0);
     }
 
     #[test]
