@@ -786,3 +786,51 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
     assert res_val.exit_code == 0, res_val.stdout
     assert "IS (Train)" in res_val.stdout
     assert "Test" in res_val.stdout
+
+
+def test_synthetic_ranking_modes_zscore_iqr_gaussian_blend():
+    from helixquant.runner import score_synthetic_candidate
+
+    # Strategy A: centered in bell curve (real=1.8, mean=1.7, std=0.4, p25=1.4, p75=2.0) -> z=0.25
+    real_a = {"total_trades": 25, "sharpe": 1.8, "profit_factor": 1.6}
+    synth_a = {
+        "sharpe": {"mean": 1.7, "std": 0.4, "p25": 1.4, "p75": 2.0},
+        "profit_factor": {"mean": 1.5, "std": 0.2, "p25": 1.3, "p75": 1.7},
+    }
+    # Strategy B: lucky outlier in upper tail (real=3.5, mean=1.9, std=0.5, p25=1.6, p75=2.2) -> z=3.2
+    real_b = {"total_trades": 25, "sharpe": 3.5, "profit_factor": 0.8}
+    synth_b = {
+        "sharpe": {"mean": 1.9, "std": 0.5, "p25": 1.6, "p75": 2.2},
+        "profit_factor": {"mean": 0.9, "std": 0.1, "p25": 0.8, "p75": 1.0},
+    }
+    # Strategy C: centered but losing (mean=-0.5)
+    real_c = {"total_trades": 25, "sharpe": -0.5}
+    synth_c = {"sharpe": {"mean": -0.5, "std": 0.2, "p25": -0.6, "p75": -0.4}}
+    # Strategy D: too few trades (< 5)
+    real_d = {"total_trades": 3, "sharpe": 2.0}
+    synth_d = {"sharpe": {"mean": 2.0, "std": 0.2, "p25": 1.8, "p75": 2.2}}
+
+    # zscore mode: A (Tier 2) beats lucky B (Tier 1), C and D rejected (Tier 0)
+    sa_z = score_synthetic_candidate(real_a, synth_a, mode="zscore", metric="sharpe", max_zscore=1.0)
+    sb_z = score_synthetic_candidate(real_b, synth_b, mode="zscore", metric="sharpe", max_zscore=1.0)
+    sc_z = score_synthetic_candidate(real_c, synth_c, mode="zscore", metric="sharpe", max_zscore=1.0)
+    sd_z = score_synthetic_candidate(real_d, synth_d, mode="zscore", metric="sharpe", max_zscore=1.0)
+    assert sa_z[0] == 2 and sb_z[0] == 1 and sc_z[0] == 0 and sd_z[0] == 0
+    assert sa_z > sb_z > sc_z
+
+    # iqr mode: A (in P25..P75 -> Tier 2) beats B (outside -> Tier 1)
+    assert score_synthetic_candidate(real_a, synth_a, mode="iqr", metric="sharpe")[0] == 2
+    assert score_synthetic_candidate(real_b, synth_b, mode="iqr", metric="sharpe")[0] == 1
+
+    # gaussian mode: continuous bell weighting ranks centered A above tail outlier B
+    sa_g = score_synthetic_candidate(real_a, synth_a, mode="gaussian", metric="sharpe")
+    sb_g = score_synthetic_candidate(real_b, synth_b, mode="gaussian", metric="sharpe")
+    assert sa_g > sb_g
+
+    # blend mode: 0.5*real + 0.5*mean
+    sa_bl = score_synthetic_candidate(real_a, synth_a, mode="blend", metric="sharpe")
+    assert abs(sa_bl[1] - 1.75) < 1e-9
+
+    # profit_factor requires mean > 1.0
+    assert score_synthetic_candidate(real_a, synth_a, mode="zscore", metric="profit_factor")[0] == 2
+    assert score_synthetic_candidate(real_b, synth_b, mode="zscore", metric="profit_factor")[0] == 0

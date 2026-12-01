@@ -704,6 +704,8 @@ pub fn export_market_data_csv<P: AsRef<Path>>(md: &MarketData, path: P) -> Resul
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SyntheticMetricSummary {
     pub mean: f64,
+    #[serde(default)]
+    pub std: f64,
     pub median: f64,
     pub p10: f64,
     pub p25: f64,
@@ -731,6 +733,7 @@ fn summarize_values(vals: &[f64]) -> SyntheticMetricSummary {
     if vals.is_empty() {
         return SyntheticMetricSummary {
             mean: 0.0,
+            std: 0.0,
             median: 0.0,
             p10: 0.0,
             p25: 0.0,
@@ -752,9 +755,17 @@ fn summarize_values(vals: &[f64]) -> SyntheticMetricSummary {
             s[lo] * (1.0 - (idx - lo as f64)) + s[hi] * (idx - lo as f64)
         }
     };
-    let mean = s.iter().sum::<f64>() / (s.len() as f64);
+    let n = s.len() as f64;
+    let mean = s.iter().sum::<f64>() / n;
+    let var = if s.len() >= 2 {
+        s.iter().map(|&x| (x - mean) * (x - mean)).sum::<f64>() / (n - 1.0)
+    } else {
+        0.0
+    };
+    let std = var.max(0.0).sqrt();
     SyntheticMetricSummary {
         mean,
+        std,
         median: pct(0.50),
         p10: pct(0.10),
         p25: pct(0.25),

@@ -140,6 +140,28 @@ def test_extended_fitness_metrics_accepted():
     assert len(fm.scalar_weights) == len(new_metrics)
 
 
+def test_synthetic_validation_config_options():
+    from helixquant.config import SyntheticValidationModel
+
+    sv = SyntheticValidationModel(
+        enabled=True,
+        bank_path="data/local/synthetic/mnq.hqsynth",
+        rank_hof_by_synthetic=True,
+        ranking_mode="zscore",
+        ranking_metric="calmar",
+        max_zscore=1.25,
+        min_val_trades=10,
+    )
+    assert sv.ranking_mode == "zscore"
+    assert sv.ranking_metric == "calmar"
+    assert sv.max_zscore == 1.25
+
+    with pytest.raises(ValueError, match="bank_path"):
+        SyntheticValidationModel(enabled=True)
+    with pytest.raises(ValueError, match="max_zscore"):
+        SyntheticValidationModel(max_zscore=0.0)
+
+
 def test_random_seed_parsing_and_resolution():
     from helixquant.config import DataConfig, EvolutionModel, MonteCarloModel, RunConfig
 

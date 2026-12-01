@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import json
+import math
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
@@ -143,6 +144,49 @@ def select_diverse_top_candidates(
     return selected
 
 
+def score_synthetic_candidate(
+    real_metrics: dict[str, Any],
+    synth_res: dict[str, Any],
+    *,
+    mode: str = "zscore",
+    metric: str = "sharpe",
+    max_zscore: float = 1.0,
+    min_trades: int = 5,
+) -> tuple[int, float]:
+    """Score a Hall of Fame candidate by how well real performance sits in the center of its synthetic bell curve.
+
+    Returns `(tier, score)` (higher is better):
+    - Tier 2: meets quality gate (`trades >= min_trades`, positive synthetic mean) AND center criterion.
+    - Tier 1: meets quality gate but outside center gate (ordered by closeness to center `-|z|`).
+    - Tier 0: fails quality gate (insufficient trades or non-positive synthetic mean).
+    """
+    trades = int(real_metrics.get("total_trades", 0))
+    real_val = float(real_metrics.get(metric, 0.0))
+    summary = synth_res.get(metric) or {}
+    mean = float(summary.get("mean", 0.0))
+    std = float(summary.get("std", 0.0))
+    p25 = float(summary.get("p25", 0.0))
+    p75 = float(summary.get("p75", 0.0))
+
+    pos_threshold = 1.0 if metric == "profit_factor" else 0.0
+    if trades < min_trades or mean <= pos_threshold:
+        return (0, mean - 1000.0)
+
+    if std > 1e-12:
+        abs_z = abs(real_val - mean) / std
+    else:
+        abs_z = 0.0 if abs(real_val - mean) <= 1e-12 else 99.0
+
+    if mode == "zscore":
+        return (2, mean) if abs_z <= max_zscore else (1, -abs_z)
+    if mode == "iqr":
+        return (2, mean) if (p25 <= real_val <= p75) else (1, -abs_z)
+    if mode == "gaussian":
+        return (2, mean * math.exp(-0.5 * abs_z * abs_z))
+    # "blend"
+    return (2, 0.5 * real_val + 0.5 * mean)
+
+
 def run_experiment(
     cfg: RunConfig,
     on_generation: Callable[[dict[str, Any]], None] | None = None,
@@ -202,30 +246,41 @@ def run_experiment(
         if cfg.synthetic_validation.enabled and cfg.synthetic_validation.bank_path
         else None
     )
-    hof_synth_scores: list[float] | None = None
+    hof_synth_results: list[dict[str, Any]] | None = None
     if synth_bank_path and cfg.synthetic_validation.rank_hof_by_synthetic and hof:
         s_start, s_end = val_range if val_range is not None else (train_s, train_e)
-        batch_res = engine.evaluate_batch_on_synthetic_bank(
+        hof_synth_results = engine.evaluate_batch_on_synthetic_bank(
             synth_bank_path,
             [c["genome"] for c in hof],
             {**bt_record_cfg, "record_trades": False, "record_equity": False},
             s_start,
             s_end,
         )
-        hof_synth_scores = [float(r["sharpe"]["mean"]) for r in batch_res]
 
     scored_candidates: list[tuple[float, dict[str, Any], dict[str, Any] | None]] = []
+    ranked_rows: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
+    sv_cfg = cfg.synthetic_validation
     if val_range is not None and hof:
         vs, ve = val_range
         for idx_c, cand in enumerate(hof):
             v_res = engine.run_backtest(
                 cfg.data.csv_path, cand["genome"], bt_record_cfg, vs, ve, cfg.data.symbol
             )
-            val_score = v_res["metrics"]["sharpe"] if v_res["metrics"]["total_trades"] >= 5 else -999.0
-            if hof_synth_scores is not None and val_score > -900.0:
-                val_score = 0.5 * val_score + 0.5 * hof_synth_scores[idx_c]
-            scored_candidates.append((val_score, cand, v_res))
-        scored_candidates.sort(key=lambda item: (item[0], item[1].get("fitness", 0.0)), reverse=True)
+            if hof_synth_results is not None:
+                tier, sc = score_synthetic_candidate(
+                    v_res["metrics"],
+                    hof_synth_results[idx_c],
+                    mode=sv_cfg.ranking_mode,
+                    metric=sv_cfg.ranking_metric,
+                    max_zscore=sv_cfg.max_zscore,
+                    min_trades=sv_cfg.min_val_trades,
+                )
+            else:
+                tier = 2 if v_res["metrics"]["total_trades"] >= 5 else 0
+                sc = v_res["metrics"]["sharpe"] if tier > 0 else -999.0
+            ranked_rows.append((tier, sc, float(cand.get("fitness", 0.0)), cand, v_res))
+        ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
+        scored_candidates = [(r[1], r[3], r[4]) for r in ranked_rows]
     else:
         for idx_c, cand in enumerate(hof):
             corr_bt = None
@@ -238,14 +293,21 @@ def run_experiment(
                     train_e,
                     cfg.data.symbol,
                 )
-            score = (
-                hof_synth_scores[idx_c]
-                if hof_synth_scores is not None
-                else cand.get("fitness", 0.0)
-            )
-            scored_candidates.append((score, cand, corr_bt))
-        if hof_synth_scores is not None:
-            scored_candidates.sort(key=lambda item: (item[0], item[1].get("fitness", 0.0)), reverse=True)
+            if hof_synth_results is not None:
+                tier, sc = score_synthetic_candidate(
+                    cand.get("metrics") or {},
+                    hof_synth_results[idx_c],
+                    mode=sv_cfg.ranking_mode,
+                    metric=sv_cfg.ranking_metric,
+                    max_zscore=sv_cfg.max_zscore,
+                    min_trades=sv_cfg.min_val_trades,
+                )
+            else:
+                tier, sc = 2, float(cand.get("fitness", 0.0))
+            ranked_rows.append((tier, sc, float(cand.get("fitness", 0.0)), cand, corr_bt))
+        if hof_synth_results is not None:
+            ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
+        scored_candidates = [(r[1], r[3], r[4]) for r in ranked_rows]
 
     top_candidates = select_diverse_top_candidates(
         scored_candidates,

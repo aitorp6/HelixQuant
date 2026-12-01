@@ -111,5 +111,22 @@ To run synthetic validation automatically during `helixquant run` (and render Re
 synthetic_validation:
   enabled: true
   bank_path: data/local/synthetic/mnq_15m_50.hqsynth
-  rank_hof_by_synthetic: true   # 50% Real Val Sharpe + 50% Synthetic Val Mean Sharpe (Test stays untouched)
+  rank_hof_by_synthetic: true
+  ranking_mode: zscore          # zscore | iqr | gaussian | blend
+  ranking_metric: sharpe        # sharpe | net_profit | calmar | profit_factor
+  max_zscore: 1.0               # Used when ranking_mode == "zscore"
+  min_val_trades: 5             # Minimum Validation trades required
 ```
+
+### Synthetic HoF Ranking Modes (`rank_hof_by_synthetic: true`)
+
+All modes first enforce a **quality gate** on Validation: `total_trades >= min_val_trades` and a **positive synthetic mean** (`mean > 0`, or `mean > 1.0` for `profit_factor`), preventing losing strategies from entering the Top-N even if centered.
+
+| `ranking_mode` | Criterion | Behavior |
+|---|---|---|
+| `zscore` *(default)* | $\lvert\text{real} - \mu_{\text{synth}}\rvert / \sigma_{\text{synth}} \le \text{max\_zscore}$ | Prioritizes strategies whose real Validation metric sits within $\pm \text{max\_zscore}\cdot\sigma$ of the synthetic bell-curve center, ranked by highest $\mu_{\text{synth}}$. If fewer than `top_n_strategies` pass, remaining positive candidates are ordered by closeness to the center ($-\lvert z\rvert$). |
+| `iqr` | $P_{25} \le \text{real} \le P_{75}$ | Outlier-robust interquartile center gate (central 50% of synthetic curves), ranked by highest $\mu_{\text{synth}}$ with closeness fallback. |
+| `gaussian` | $\mu_{\text{synth}} \cdot \exp(-0.5 z^2)$ | Continuous Gaussian bell weighting with no hard cutoff: rewards both high synthetic mean and proximity to $z \approx 0$. |
+| `blend` | $0.5 \cdot \text{real} + 0.5 \cdot \mu_{\text{synth}}$ | Simple 50/50 average of real Validation metric and synthetic Validation mean. |
+
+In all modes, the **Test** split remains untouched during evolution and ranking.
