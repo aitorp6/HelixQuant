@@ -25,8 +25,7 @@ instrument: MES
 data:
   csv_path: data/MNQ_15min_2024_2026_sample.csv
   symbol: null
-  train_pct: 0.60
-  val_pct: 0.20
+  synthetic_bank_path: null
 
 grammar:
   max_depth: 4
@@ -46,21 +45,47 @@ grammar:
   max_bars_range: null
   enabled_indicators: []
 
-fitness:
-  mode: scalar
-  scalar_weights:
-    - { metric: sharpe, weight: 0.40 }
-    - { metric: calmar, weight: 0.30 }
-    - { metric: profit_factor, weight: 0.20 }
-    - { metric: equity_r2, weight: 0.10 }
-  nsga2_objectives:
-    - { metric: calmar, direction: maximize }
-    - { metric: max_drawdown_pct, direction: minimize }
-    - { metric: node_count, direction: minimize }
-  min_trades: 30
-  max_drawdown_pct_limit: 30.0
-  parsimony_coeff: 0.005
-  min_profit_factor: null   # Optional hard floor during evolution (e.g. 1.0)
+in_sample:
+  pct: 0.60
+  fitness:
+    mode: scalar
+    scalar_weights:
+      - { metric: sharpe, weight: 0.40 }
+      - { metric: calmar, weight: 0.30 }
+      - { metric: profit_factor, weight: 0.20 }
+      - { metric: equity_r2, weight: 0.10 }
+    nsga2_objectives:
+      - { metric: calmar, direction: maximize }
+      - { metric: max_drawdown_pct, direction: minimize }
+      - { metric: node_count, direction: minimize }
+    parsimony_coeff: 0.005
+  filters:
+    min_trades: 30
+    max_drawdown_pct: 30.0
+    min_profit_factor: null   # Optional hard floor during evolution (e.g. 1.0)
+    synthetic:
+      enabled: false
+
+validation:
+  enabled: true
+  pct: 0.20
+  filters:
+    enabled: false            # false = evaluate-only (keep IS ranking); true = apply Val filters
+    min_trades: 5
+    min_profit_factor: null
+    min_net_profit: null
+    min_sharpe: null
+    min_calmar: null
+    max_drawdown_pct: null
+    synthetic:
+      enabled: false
+  strict_discard: false
+  retry_until_top_n: false
+  max_seed_retries: 5
+
+test:
+  enabled: false              # false = Test split is never evaluated or touched
+  show_in_report: false       # true = reveal Test in report.html (otherwise Lockbox Mode)
 
 backtest:
   initial_capital: 25000.0
@@ -131,8 +156,7 @@ plotly_include_js: true
 | `instrument` | `str \| dict` (`"MES"`) | Instrument preset key or custom `InstrumentConfig` |
 | `data.csv_path` | `str` (required) | Path to OHLCV CSV file |
 | `data.symbol` | `str \| null` (`null`) | Override inferred ticker symbol |
-| `data.train_pct` | `float` (`0.60`) | In-Sample training fraction (`> 0.0`) |
-| `data.val_pct` | `float` (`0.20`) | Validation fraction (`>= 0.0`, `train_pct + val_pct < 1.0`). Test is the remainder. |
+| `data.synthetic_bank_path` | `str \| null` (`null`) | Optional `.hqsynth` synthetic curve bank path shared across `in_sample` / `validation` / `test` |
 | `top_n_strategies` | `int` (`5`) | Number of top strategies (`1..50`) persisted under `strategies/rank_XX/` and rendered as individual tabs in `report.html` |
 | `top_n_dedup_rules` | `bool` (`true`) | Prioritize at most one strategy per unique AST `rule_hash` (ignoring SL/TP tweaks) when selecting Top-N |
 | `top_n_max_correlation` | `float \| null` (`0.85`) | Maximum Pearson correlation of daily PnL allowed between selected Top-N strategies (`0.0..1.0`, or `null` to disable) |
@@ -174,19 +198,13 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 
 ---
 
-### `fitness`
+### `in_sample`, `validation`, `test`
 
-| Field | Type / Default | Description |
-|---|---|---|
-| `mode` | `"scalar" \| "nsga2"` (`"scalar"`) | Optimization mode |
-| `scalar_weights` | `list[{metric, weight}]` | Weighted linear combination used when `mode == "scalar"` |
-| `nsga2_objectives` | `list[{metric, direction}]` | Pareto objectives (`maximize` / `minimize`) when `mode == "nsga2"` |
-| `min_trades` | `int` (`20`) | Minimum trades required before applying infeasibility penalty |
-| `max_drawdown_pct_limit` | `float` (`35.0`) | Maximum allowed drawdown % before penalty |
-| `parsimony_coeff` | `float` (`0.005`) | Penalty subtracted per AST node in scalar mode |
-| `min_profit_factor` | `float \| null` (`null`) | Optional minimum Profit Factor required during evolution before applying penalty (e.g. `1.0`) |
+- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), and `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, and optional `synthetic` center filter).
+- **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, and/or `synthetic`), plus `strict_discard`, `retry_until_top_n`, and `max_seed_retries`.
+- **`test`:** `enabled` (`false` by default = Test split is never evaluated or touched) and `show_in_report` (`false` = OOS Lockbox Mode when `test.enabled: true`).
 
-See [Metrics Reference](../reference/metrics.md) for the full list of 14 available `metric` names.
+See [Metrics Reference](../reference/metrics.md), [Backtesting & Validation](validation.md), and [Research Methodology & OOS Lockbox](methodology.md).
 
 ---
 
@@ -219,4 +237,4 @@ See [Metrics Reference](../reference/metrics.md) for the full list of 14 availab
 - **`walk_forward`:** `n_splits` (`5`), `train_ratio` (`0.70`), optional fixed `in_sample_bars` / `out_of_sample_bars`, and `anchored` (`false` = rolling, `true` = expanding).
 - **`monte_carlo`:** `simulations` (`1000`), `with_replacement` (`true`), `extra_slippage_ticks_max` (`1`), `trade_skip_prob` (`0.0`), `ruin_dd_pct` (`30.0`), `seed` (`42`; also supports `null` or `"random"` and saves the resolved seed to `config.yaml` and `summary.json`).
 - **`sensitivity`:** `perturbation_pcts` (`[-0.2, -0.1, 0.1, 0.2]`).
-- **`synthetic_validation`:** `enabled` (`false`), `bank_path` (path to `.hqsynth` file), `rank_hof_by_synthetic` (`false`), `ranking_mode` (`zscore` | `iqr` | `gaussian` | `blend`), `ranking_metric` (`sharpe` | `net_profit` | `calmar` | `profit_factor`), `max_zscore` (`1.0`), `require_is_center` (`false`; also checks IS against IS synthetics), `max_zscore_is` (optional separate IS z-score margin), `strict_discard` (`false`; drops non-passing strategies from Top-N), `retry_until_top_n` (`false`; accumulates passing strategies across new random seeds until `top_n_strategies` is filled), `max_seed_retries` (`5`), `min_val_trades` (`5`), `min_val_synth_pf_quantile` (`null` | `mean` | `median` | `p25` | `p10`), and `min_val_synth_pf` (`1.0`). Enforces positive synthetic mean (`> 0`, or `> 1.0` for `profit_factor`) and keeps real `Test` untouched. See [Backtesting & Validation](validation.md#synthetic-hof-ranking-modes-rank_hof_by_synthetic-true).
+- **Synthetic filters (`in_sample.filters.synthetic` & `validation.filters.synthetic`):** `enabled` (`false`), `ranking_mode` (`zscore` | `iqr` | `gaussian` | `blend`), `ranking_metric` (`sharpe` | `net_profit` | `calmar` | `profit_factor`), `max_zscore`, `min_trades` (`5`), `min_pf_quantile` (`null` | `mean` | `median` | `p25` | `p10`), and `min_pf` (`1.0`). See [Backtesting & Validation](validation.md).

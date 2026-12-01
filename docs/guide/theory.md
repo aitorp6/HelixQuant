@@ -75,7 +75,7 @@ In noisy financial time series, a standard single-population GA often collapses 
 
 ### Scalar Fitness vs. Multi-Objective Pareto (`NSGA-II`)
 
-- **Scalar Mode:** Combines weighted metrics (e.g., Sharpe, Calmar, Profit Factor, Equity $R^2$) minus constraint penalties (`min_trades`, `max_drawdown_pct_limit`) and parsimony. Fast and focused, but sensitive to chosen weights.
+- **Scalar Mode:** Combines weighted metrics (e.g., Sharpe, Calmar, Profit Factor, Equity $R^2$) minus constraint penalties (`in_sample.filters`: `min_trades`, `max_drawdown_pct`, `min_profit_factor`) and parsimony. Fast and focused, but sensitive to chosen weights.
 - **NSGA-II Mode:** Optimizes multiple conflicting objectives simultaneously (e.g., maximize `calmar`, minimize `max_drawdown_pct`, minimize `node_count`) using non-dominated sorting and crowding distance. Instead of a single winner, it outputs a **Pareto Front** of non-dominated trade-offs.
 
 ---

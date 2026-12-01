@@ -311,7 +311,7 @@ def _fmt_hhmm(minutes: int) -> str:
 def _print_run_summary_banner(cfg: RunConfig, mode_label: str) -> None:
     evo = cfg.evolution
     gram = cfg.grammar
-    fit = cfg.fitness
+    fit = cfg.in_sample.fitness
 
     inst_label = (
         cfg.instrument
@@ -375,7 +375,26 @@ def _print_run_summary_banner(cfg: RunConfig, mode_label: str) -> None:
     grid.add_row("Evolution:", f"{evo.generations} generations | pop={pop_str} | elites={evo.elite_count} | HoF={evo.hall_of_fame_size}")
     grid.add_row("Operators:", f"cx={evo.crossover_prob:.2f} | mut={evo.mutation_prob:.2f} | tourn={evo.tournament_size} | fresh_blood={fb_str} | stagnation={stag_str}")
     grid.add_row("Islands:", islands_str)
-    grid.add_row("Fitness:", f"{fit.mode} [{fit_detail}] | min_trades={fit.min_trades} | max_dd={fit.max_drawdown_pct_limit:g}%")
+    is_flt = cfg.in_sample.filters
+    val_cfg = cfg.validation
+    val_label = (
+        f"{val_cfg.pct:.0%} (filters={'on' if val_cfg.filters.enabled else 'off'})"
+        if val_cfg.enabled
+        else "disabled"
+    )
+    test_label = (
+        "visible"
+        if (cfg.test.enabled and cfg.test.show_in_report)
+        else ("lockbox" if cfg.test.enabled else "disabled")
+    )
+    grid.add_row(
+        "Stages:",
+        f"IS={cfg.in_sample.pct:.0%} | Val={val_label} | Test={test_label}",
+    )
+    grid.add_row(
+        "Fitness:",
+        f"{fit.mode} [{fit_detail}] | min_trades={is_flt.min_trades} | max_dd={is_flt.max_drawdown_pct:g}%",
+    )
     grid.add_row("Grammar:", f"{gram.direction} | depth={gram.max_depth} | nodes={gram.max_nodes} | session={session_str}")
     if mode_label == "Walk-Forward":
         wf = cfg.walk_forward
@@ -491,13 +510,15 @@ def run(
             res_table.add_row(*row_vals)
         console.print(res_table)
 
-    if cfg.reporting.show_oos:
+    if cfg.test.enabled and cfg.test.show_in_report:
         console.print_json(data={"test_metrics": summary.get("test_metrics")})
-    else:
+    elif cfg.test.enabled:
         console.print(
             f"[dim]OOS Lockbox active: Test metrics are hidden to prevent selection bias. "
             f"Run `helixquant report {run_dir} --reveal-oos` after finalizing selection.[/dim]"
         )
+    else:
+        console.print("[dim]Test (OOS) disabled: Test split was not evaluated.[/dim]")
 
 
 @app.command("walk-forward")
@@ -895,7 +916,8 @@ def verify_methodology(
                 run_cfg = raw_cfg.model_copy(deep=True)
                 run_cfg.evolution.seed = None
                 run_cfg.monte_carlo.seed = None
-                run_cfg.reporting.show_oos = False
+                run_cfg.test.enabled = True
+                run_cfg.test.show_in_report = False
                 rdir = run_experiment(run_cfg)
                 target_dirs.append(rdir)
                 progress.update(

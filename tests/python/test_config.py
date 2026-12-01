@@ -15,13 +15,19 @@ def test_load_sample_configs():
     assert inst_mnq.point_value == 2.0
 
     cfg_intraday = load_run_config(ROOT / "configs" / "mnq_15m_intraday.yaml")
-    assert cfg_intraday.fitness.mode == "nsga2"
+    assert cfg_intraday.in_sample.fitness.mode == "nsga2"
     assert cfg_intraday.grammar.direction == "LongShortSymmetric"
 
 
 def test_invalid_splits_rejected():
+    from helixquant.config import InSampleModel, RunConfig, ValidationModel
+
     with pytest.raises(ValueError):
-        DataConfig(csv_path="data/MES_PriceData_15min.csv", train_pct=0.8, val_pct=0.25)
+        RunConfig(
+            data=DataConfig(csv_path="data/MES_PriceData_15min.csv"),
+            in_sample=InSampleModel(pct=0.8),
+            validation=ValidationModel(enabled=True, pct=0.25),
+        )
 
 
 def test_symmetric_direction_valid():
@@ -141,51 +147,66 @@ def test_extended_fitness_metrics_accepted():
 
 
 def test_synthetic_validation_config_options():
-    from helixquant.config import SyntheticValidationModel
+    from helixquant.config import (
+        InSampleFiltersModel,
+        InSampleModel,
+        RunConfig,
+        SyntheticFilterModel,
+        TestModel,
+        ValidationFiltersModel,
+        ValidationModel,
+    )
 
-    sv = SyntheticValidationModel(
+    sf = SyntheticFilterModel(
         enabled=True,
-        bank_path="data/local/synthetic/mnq.hqsynth",
-        rank_hof_by_synthetic=True,
         ranking_mode="zscore",
         ranking_metric="calmar",
         max_zscore=1.25,
-        max_zscore_is=1.75,
-        require_is_center=True,
+        min_trades=10,
+        min_pf_quantile="p25",
+        min_pf=1.05,
+    )
+    assert sf.ranking_mode == "zscore"
+    assert sf.ranking_metric == "calmar"
+    assert sf.max_zscore == 1.25
+    assert sf.min_pf_quantile == "p25"
+    assert sf.min_pf == 1.05
+
+    is_flt = InSampleFiltersModel(min_trades=30, max_drawdown_pct=25.0, min_profit_factor=1.0)
+    assert is_flt.min_profit_factor == 1.0
+    with pytest.raises(ValueError, match="min_profit_factor"):
+        InSampleFiltersModel(min_profit_factor=-0.1)
+
+    val_cfg = ValidationModel(
+        enabled=True,
+        pct=0.2,
+        filters=ValidationFiltersModel(
+            enabled=True,
+            min_profit_factor=1.1,
+            min_net_profit=0.0,
+            min_sharpe=0.5,
+            min_calmar=0.5,
+            max_drawdown_pct=25.0,
+            synthetic=sf,
+        ),
         strict_discard=True,
         retry_until_top_n=True,
         max_seed_retries=3,
-        min_val_trades=10,
-        min_val_synth_pf_quantile="p25",
-        min_val_synth_pf=1.05,
     )
-    assert sv.ranking_mode == "zscore"
-    assert sv.ranking_metric == "calmar"
-    assert sv.max_zscore == 1.25
-    assert sv.max_zscore_is == 1.75
-    assert sv.require_is_center is True
-    assert sv.strict_discard is True
-    assert sv.retry_until_top_n is True
-    assert sv.max_seed_retries == 3
-    assert sv.min_val_synth_pf_quantile == "p25"
-    assert sv.min_val_synth_pf == 1.05
+    assert val_cfg.retry_until_top_n is True
+    assert val_cfg.max_seed_retries == 3
 
-    from helixquant.config import FitnessModel
-
-    fm_pf = FitnessModel(min_profit_factor=1.0)
-    assert fm_pf.min_profit_factor == 1.0
-    with pytest.raises(ValueError, match="min_profit_factor"):
-        FitnessModel(min_profit_factor=-0.1)
-
-    with pytest.raises(ValueError, match="min_val_synth_pf"):
-        SyntheticValidationModel(min_val_synth_pf=0.0)
-
-    with pytest.raises(ValueError, match="bank_path"):
-        SyntheticValidationModel(enabled=True)
+    with pytest.raises(ValueError, match="synthetic_bank_path"):
+        RunConfig(
+            data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"),
+            in_sample=InSampleModel(pct=0.6),
+            validation=val_cfg,
+            test=TestModel(enabled=False),
+        )
+    with pytest.raises(ValueError, match="min_pf"):
+        SyntheticFilterModel(min_pf=0.0)
     with pytest.raises(ValueError, match="max_zscore"):
-        SyntheticValidationModel(max_zscore=0.0)
-    with pytest.raises(ValueError, match="max_zscore_is"):
-        SyntheticValidationModel(max_zscore_is=-0.5)
+        SyntheticFilterModel(max_zscore=0.0)
 
 
 def test_random_seed_parsing_and_resolution():

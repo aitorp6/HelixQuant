@@ -18,13 +18,15 @@ The backtester (`crates/genetic_core/src/backtest/engine.rs`) is strictly free o
 
 ---
 
-## Chronological Splits (Train / Validation / Test)
+## Chronological 3-Stage Pipeline (`in_sample` / `validation` / `test`)
 
-In `helixquant run`:
+In `helixquant run`, the dataset is split chronologically into three stages with independent controls:
 
-- **`train_pct` (e.g., `0.60`):** Evolutionary search runs exclusively on this earliest block.
-- **`val_pct` (e.g., `0.20`):** All candidates in the Hall of Fame are evaluated on the Validation slice; the runner picks the best Validation Sharpe (with `>= 5` trades) to prevent picking an overfitted Train outlier. Set `val_pct: 0.0` to skip Validation and pick `hof[0]`.
-- **Holdout Test (`1 - train_pct - val_pct`):** Never seen during evolution or selection. Final out-of-sample metrics and Monte Carlo / Sensitivity reports are computed here.
+- **`in_sample` (`pct: 0.60`):** Evolutionary search runs exclusively on this earliest block using `in_sample.fitness` and `in_sample.filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, and optional `synthetic` center filter).
+- **`validation` (`enabled: true`, `pct: 0.20`):** All candidates in the Hall of Fame are evaluated on the Validation slice:
+  - When `validation.filters.enabled: false` (evaluate-only), HelixQuant **preserves the In-Sample fitness ranking** and simply computes Validation metrics.
+  - When `validation.filters.enabled: true`, candidates are filtered/ranked using `validation.filters` (`min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, and/or `synthetic`).
+- **`test` (`enabled: false` by default):** Held-out remainder (`1 - in_sample.pct - validation.pct`). When `test.enabled: false`, Test is **never evaluated or touched at all**. When `test.enabled: true` and `test.show_in_report: false`, it stays sealed in OOS Lockbox Mode until `--reveal-oos`.
 
 ---
 
@@ -105,29 +107,56 @@ helixquant validate-synthetic runs/<run_dir>/best_genome.json \
   --val-pct 0.20
 ```
 
-To run synthetic validation automatically during `helixquant run` (and render Real vs. Synthetic boxplots in `report.html`), add this block to your YAML config:
+To run synthetic validation automatically during `helixquant run` (and render Real vs. Synthetic boxplots in `report.html`), set `data.synthetic_bank_path` and enable `synthetic` inside `in_sample.filters` and/or `validation.filters`:
 
 ```yaml
-synthetic_validation:
+data:
+  csv_path: data/MNQ_15min_2024_2026_sample.csv
+  synthetic_bank_path: data/local/synthetic/mnq_15m_50.hqsynth
+
+in_sample:
+  pct: 0.60
+  filters:
+    min_trades: 30
+    max_drawdown_pct: 30.0
+    min_profit_factor: 1.0
+    synthetic:
+      enabled: false            # Set true to also require IS (Train) synthetic center
+      ranking_mode: zscore
+      ranking_metric: sharpe
+      max_zscore: 1.5
+
+validation:
   enabled: true
-  bank_path: data/local/synthetic/mnq_15m_50.hqsynth
-  rank_hof_by_synthetic: true
-  ranking_mode: zscore          # zscore | iqr | gaussian | blend
-  ranking_metric: sharpe        # sharpe | net_profit | calmar | profit_factor
-  max_zscore: 1.0               # Used when ranking_mode == "zscore" (Validation)
-  require_is_center: false      # If true, also require IS (Train) to pass the same synthetic center gate
-  max_zscore_is: 1.5            # Optional wider z-score margin for IS (defaults to max_zscore)
+  pct: 0.20
+  filters:
+    enabled: true
+    min_trades: 5
+    min_profit_factor: null     # Optional real-Val floor (e.g. 1.05)
+    min_net_profit: null        # Optional real-Val floor (e.g. 0.0)
+    min_sharpe: null
+    min_calmar: null
+    max_drawdown_pct: null
+    synthetic:
+      enabled: true
+      ranking_mode: zscore      # zscore | iqr | gaussian | blend
+      ranking_metric: sharpe    # sharpe | net_profit | calmar | profit_factor
+      max_zscore: 1.0
+      min_trades: 5
+      min_pf_quantile: null     # Optional: null | mean | median | p25 | p10
+      min_pf: 1.0
   strict_discard: false         # If true, discard non-passing HoF candidates even if < top_n_strategies remain
   retry_until_top_n: false      # If true, re-run evolution with new random seeds until top_n_strategies are filled
   max_seed_retries: 5           # Maximum extra random-seed runs when retry_until_top_n is true
-  min_val_trades: 5             # Minimum Validation trades required
-  min_val_synth_pf_quantile: null  # Optional: null | mean | median | p25 | p10
-  min_val_synth_pf: 1.0            # Minimum synthetic Profit Factor required at that quantile
+
+test:
+  enabled: false                # false = Test is never evaluated or touched
+  show_in_report: false
 ```
 
-### Synthetic HoF Ranking Modes (`rank_hof_by_synthetic: true`)
+### Synthetic HoF Ranking Modes (`validation.filters.synthetic.enabled: true`)
 
-All modes first enforce a **quality gate** on Validation: `total_trades >= min_val_trades`, a **positive synthetic mean** (`mean > 0`, or `mean > 1.0` for `profit_factor`), and optionally a **synthetic Profit Factor quantile floor** (`min_val_synth_pf_quantile: p25` with `min_val_synth_pf: 1.0` requires at least 75% of synthetic Validation curves to be profitable), preventing losing or fragile strategies from entering the Top-N even if centered.
+All modes first enforce a **quality gate** on Validation: `total_trades >= min_trades`, a **positive synthetic mean** (`mean > 0`, or `mean > 1.0` for `profit_factor`), and optionally a **synthetic Profit Factor quantile floor** (`min_pf_quantile: p25` with `min_pf: 1.0` requires at least 75% of synthetic Validation curves to be profitable), preventing losing or fragile strategies from entering the Top-N even if centered.
 
 | `ranking_mode` | Criterion | Behavior |
 |---|---|---|

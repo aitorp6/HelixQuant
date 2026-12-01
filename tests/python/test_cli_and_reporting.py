@@ -174,7 +174,7 @@ def test_runner_recreates_run_dir_if_deleted_mid_run(tmp_path: Path):
         experiment_name="resilient_run",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")),
         evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
@@ -203,7 +203,7 @@ def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
         experiment_name="top3_tabs",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")),
         evolution=EvolutionModel(population_size=12, generations=2, hall_of_fame_size=6),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
@@ -245,7 +245,7 @@ def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
         experiment_name="random_seed_run",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")),
         evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2, seed="random"),
         monte_carlo=MonteCarloModel(enabled=True, simulations=20, seed=None),
         sensitivity=SensitivityModel(enabled=False),
@@ -337,7 +337,7 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
         experiment_name="cli_browse",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")),
         evolution=EvolutionModel(population_size=10, generations=2, hall_of_fame_size=2),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
@@ -445,11 +445,14 @@ def test_cli_walk_forward_backtest_report_and_export(tmp_path: Path, monkeypatch
         assert out_path.is_file() and out_path.stat().st_size > 0
 
     # 4. Runner edge cases (`val_pct=0.0`, `top_n_strategies > len(hof)`) + `helixquant report`
+    from helixquant.config import InSampleModel, ValidationModel
     cfg_no_val = RunConfig(
         experiment_name="no_val_edge",
         output_dir=str(tmp_path / "edge_runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv", train_pct=0.7, val_pct=0.0),
+        data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"),
+        in_sample=InSampleModel(pct=0.7),
+        validation=ValidationModel(enabled=False, pct=0.0),
         evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=2),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
@@ -709,10 +712,15 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
     from helixquant.config import (
         DataConfig,
         EvolutionModel,
+        InSampleFiltersModel,
+        InSampleModel,
         MonteCarloModel,
         RunConfig,
         SensitivityModel,
-        SyntheticValidationModel,
+        SyntheticFilterModel,
+        TestModel,
+        ValidationFiltersModel,
+        ValidationModel,
     )
     from helixquant.runner import run_experiment
 
@@ -753,18 +761,29 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
         experiment_name="synth_run",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(mini_csv), train_pct=0.6, val_pct=0.2),
+        data=DataConfig(
+            csv_path=str(mini_csv),
+            synthetic_bank_path=str(bank_file),
+        ),
+        in_sample=InSampleModel(
+            pct=0.6,
+            filters=InSampleFiltersModel(
+                synthetic=SyntheticFilterModel(enabled=True, max_zscore=1.5),
+            ),
+        ),
+        validation=ValidationModel(
+            enabled=True,
+            pct=0.2,
+            filters=ValidationFiltersModel(
+                enabled=True,
+                synthetic=SyntheticFilterModel(enabled=True, max_zscore=1.0),
+            ),
+            strict_discard=True,
+        ),
+        test=TestModel(enabled=True, show_in_report=False),
         evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=3),
         monte_carlo=MonteCarloModel(enabled=False),
         sensitivity=SensitivityModel(enabled=False),
-        synthetic_validation=SyntheticValidationModel(
-            enabled=True,
-            bank_path=str(bank_file),
-            rank_hof_by_synthetic=True,
-            require_is_center=True,
-            max_zscore_is=1.5,
-            strict_discard=True,
-        ),
         top_n_strategies=1,
         export_formats=["json"],
         plotly_include_js=False,
@@ -912,8 +931,14 @@ def test_oos_lockbox_reveal_and_verify_methodology(tmp_path: Path, monkeypatch):
         f"instrument: MNQ\n"
         f"data:\n"
         f"  csv_path: data/MNQ_15min_2024_2026_sample.csv\n"
-        f"  train_pct: 0.6\n"
-        f"  val_pct: 0.2\n"
+        f"in_sample:\n"
+        f"  pct: 0.6\n"
+        f"validation:\n"
+        f"  enabled: true\n"
+        f"  pct: 0.2\n"
+        f"test:\n"
+        f"  enabled: true\n"
+        f"  show_in_report: false\n"
         f"evolution:\n"
         f"  population_size: 10\n"
         f"  generations: 2\n"
@@ -977,10 +1002,15 @@ def test_synthetic_retry_until_top_n_fallback(tmp_path: Path):
     from helixquant.config import (
         DataConfig,
         EvolutionModel,
+        InSampleFiltersModel,
+        InSampleModel,
         MonteCarloModel,
         RunConfig,
         SensitivityModel,
-        SyntheticValidationModel,
+        SyntheticFilterModel,
+        TestModel,
+        ValidationFiltersModel,
+        ValidationModel,
     )
     from helixquant.runner import run_experiment
 
@@ -1019,19 +1049,27 @@ def test_synthetic_retry_until_top_n_fallback(tmp_path: Path):
         experiment_name="retry_fallback",
         output_dir=str(tmp_path / "runs"),
         instrument="MNQ",
-        data=DataConfig(csv_path=str(mini_csv), train_pct=0.6, val_pct=0.2),
-        evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=3, seed=42),
-        monte_carlo=MonteCarloModel(enabled=False),
-        sensitivity=SensitivityModel(enabled=False),
-        synthetic_validation=SyntheticValidationModel(
+        data=DataConfig(
+            csv_path=str(mini_csv),
+            synthetic_bank_path=str(bank_file),
+        ),
+        in_sample=InSampleModel(pct=0.6),
+        validation=ValidationModel(
             enabled=True,
-            bank_path=str(bank_file),
-            rank_hof_by_synthetic=True,
+            pct=0.2,
+            filters=ValidationFiltersModel(
+                enabled=True,
+                min_trades=99999,
+                synthetic=SyntheticFilterModel(enabled=True),
+            ),
             strict_discard=True,
             retry_until_top_n=True,
             max_seed_retries=2,
-            min_val_trades=99999,
         ),
+        test=TestModel(enabled=False),
+        evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=3, seed=42),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
         top_n_strategies=3,
         export_formats=["json"],
         plotly_include_js=False,
@@ -1044,6 +1082,9 @@ def test_synthetic_retry_until_top_n_fallback(tmp_path: Path):
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     assert len(summary["seeds_tried"]) == 3
     assert summary["synthetic_fallback_used"] is True
+    assert summary["test_enabled"] is False
+    assert summary["test_metrics"] is None
     assert summary["top_n_strategies"] == 1
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Strict Synthetic Filter Fallback" in html_text
+    assert "Test (Out-of-Sample) Disabled" in html_text

@@ -136,17 +136,7 @@ class DataConfig(BaseModel):
 
     csv_path: str
     symbol: str | None = None
-    train_pct: float = 0.60
-    val_pct: float = 0.20
-    # test_pct is implicitly 1.0 - train_pct - val_pct
-
-    @model_validator(mode="after")
-    def _validate_splits(self) -> "DataConfig":
-        if self.train_pct <= 0.0 or self.val_pct < 0.0 or (self.train_pct + self.val_pct) >= 1.0:
-            raise ValueError(
-                f"Invalid data split percentages: train_pct={self.train_pct}, val_pct={self.val_pct}"
-            )
-        return self
+    synthetic_bank_path: str | None = None
 
 
 class GrammarModel(BaseModel):
@@ -278,21 +268,12 @@ class FitnessModel(BaseModel):
             NsgaObjectiveModel(metric="node_count", direction="minimize"),
         ]
     )
-    min_trades: int = 20
-    max_drawdown_pct_limit: float = 35.0
     parsimony_coeff: float = 0.005
-    min_profit_factor: float | None = None
 
     @model_validator(mode="after")
     def _validate_fitness(self) -> "FitnessModel":
-        if self.min_trades < 0:
-            raise ValueError(f"min_trades must be >= 0, got {self.min_trades}")
-        if self.max_drawdown_pct_limit <= 0:
-            raise ValueError(f"max_drawdown_pct_limit must be > 0, got {self.max_drawdown_pct_limit}")
         if self.parsimony_coeff < 0:
             raise ValueError(f"parsimony_coeff must be >= 0, got {self.parsimony_coeff}")
-        if self.min_profit_factor is not None and self.min_profit_factor < 0:
-            raise ValueError(f"min_profit_factor must be >= 0, got {self.min_profit_factor}")
         if self.mode == "scalar" and not self.scalar_weights:
             raise ValueError("scalar_weights cannot be empty when mode == 'scalar'")
         if self.mode == "nsga2" and len(self.nsga2_objectives) < 2:
@@ -434,43 +415,116 @@ class SensitivityModel(BaseModel):
     perturbation_pcts: list[float] = Field(default_factory=lambda: [-0.2, -0.1, 0.1, 0.2])
 
 
-class SyntheticValidationModel(BaseModel):
+class SyntheticFilterModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool = False
-    bank_path: str | None = None
-    rank_hof_by_synthetic: bool = False
     ranking_mode: Literal["zscore", "iqr", "gaussian", "blend"] = "zscore"
     ranking_metric: Literal["sharpe", "net_profit", "calmar", "profit_factor"] = "sharpe"
     max_zscore: float = 1.0
-    max_zscore_is: float | None = None
-    require_is_center: bool = False
+    min_trades: int = 5
+    min_pf_quantile: Literal["mean", "median", "p25", "p10"] | None = None
+    min_pf: float = 1.0
+
+    @model_validator(mode="after")
+    def _validate_synth_filter(self) -> "SyntheticFilterModel":
+        if self.max_zscore <= 0.0:
+            raise ValueError(f"synthetic.max_zscore must be > 0, got {self.max_zscore}")
+        if self.min_trades < 0:
+            raise ValueError(f"synthetic.min_trades must be >= 0, got {self.min_trades}")
+        if self.min_pf <= 0.0:
+            raise ValueError(f"synthetic.min_pf must be > 0, got {self.min_pf}")
+        return self
+
+
+class InSampleFiltersModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    min_trades: int = 20
+    max_drawdown_pct: float = 35.0
+    min_profit_factor: float | None = None
+    synthetic: SyntheticFilterModel = Field(
+        default_factory=lambda: SyntheticFilterModel(max_zscore=1.5)
+    )
+
+    @model_validator(mode="after")
+    def _validate_is_filters(self) -> "InSampleFiltersModel":
+        if self.min_trades < 0:
+            raise ValueError(f"in_sample.filters.min_trades must be >= 0, got {self.min_trades}")
+        if self.max_drawdown_pct <= 0:
+            raise ValueError(
+                f"in_sample.filters.max_drawdown_pct must be > 0, got {self.max_drawdown_pct}"
+            )
+        if self.min_profit_factor is not None and self.min_profit_factor < 0:
+            raise ValueError(
+                f"in_sample.filters.min_profit_factor must be >= 0, got {self.min_profit_factor}"
+            )
+        return self
+
+
+class InSampleModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    pct: float = 0.60
+    fitness: FitnessModel = Field(default_factory=FitnessModel)
+    filters: InSampleFiltersModel = Field(default_factory=InSampleFiltersModel)
+
+    @model_validator(mode="after")
+    def _validate_is(self) -> "InSampleModel":
+        if self.pct <= 0.0 or self.pct >= 1.0:
+            raise ValueError(f"in_sample.pct must be in (0, 1), got {self.pct}")
+        return self
+
+
+class ValidationFiltersModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    min_trades: int = 5
+    min_profit_factor: float | None = None
+    min_net_profit: float | None = None
+    min_sharpe: float | None = None
+    min_calmar: float | None = None
+    max_drawdown_pct: float | None = None
+    synthetic: SyntheticFilterModel = Field(default_factory=SyntheticFilterModel)
+
+    @model_validator(mode="after")
+    def _validate_val_filters(self) -> "ValidationFiltersModel":
+        if self.min_trades < 0:
+            raise ValueError(f"validation.filters.min_trades must be >= 0, got {self.min_trades}")
+        if self.min_profit_factor is not None and self.min_profit_factor < 0:
+            raise ValueError(
+                f"validation.filters.min_profit_factor must be >= 0, got {self.min_profit_factor}"
+            )
+        if self.max_drawdown_pct is not None and self.max_drawdown_pct <= 0:
+            raise ValueError(
+                f"validation.filters.max_drawdown_pct must be > 0, got {self.max_drawdown_pct}"
+            )
+        return self
+
+
+class ValidationModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    pct: float = 0.20
+    filters: ValidationFiltersModel = Field(default_factory=ValidationFiltersModel)
     strict_discard: bool = False
     retry_until_top_n: bool = False
     max_seed_retries: int = Field(default=5, ge=0, le=1000)
-    min_val_trades: int = 5
-    min_val_synth_pf_quantile: Literal["mean", "median", "p25", "p10"] | None = None
-    min_val_synth_pf: float = 1.0
 
     @model_validator(mode="after")
-    def _validate_synth(self) -> "SyntheticValidationModel":
-        if self.enabled and not self.bank_path:
-            raise ValueError("synthetic_validation.enabled is true but bank_path is not set")
-        if self.max_zscore <= 0.0:
-            raise ValueError(f"synthetic_validation.max_zscore must be > 0, got {self.max_zscore}")
-        if self.max_zscore_is is not None and self.max_zscore_is <= 0.0:
-            raise ValueError(
-                f"synthetic_validation.max_zscore_is must be > 0, got {self.max_zscore_is}"
-            )
-        if self.min_val_trades < 0:
-            raise ValueError(
-                f"synthetic_validation.min_val_trades must be >= 0, got {self.min_val_trades}"
-            )
-        if self.min_val_synth_pf <= 0.0:
-            raise ValueError(
-                f"synthetic_validation.min_val_synth_pf must be > 0, got {self.min_val_synth_pf}"
-            )
+    def _validate_val(self) -> "ValidationModel":
+        if self.pct < 0.0 or self.pct >= 1.0:
+            raise ValueError(f"validation.pct must be in [0, 1), got {self.pct}")
         return self
+
+
+class TestModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    show_in_report: bool = False
 
 
 class IslandSpecModel(BaseModel):
@@ -537,12 +591,6 @@ def _merge_island_grammar(base_grammar: dict[str, Any], override: dict[str, Any]
     return GrammarModel(**merged)
 
 
-class ReportingModel(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    show_oos: bool = False
-
-
 class RunConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -551,15 +599,15 @@ class RunConfig(BaseModel):
     instrument: str | InstrumentConfig = "MES"
     data: DataConfig
     grammar: GrammarModel = Field(default_factory=GrammarModel)
-    fitness: FitnessModel = Field(default_factory=FitnessModel)
+    in_sample: InSampleModel = Field(default_factory=InSampleModel)
+    validation: ValidationModel = Field(default_factory=ValidationModel)
+    test: TestModel = Field(default_factory=TestModel)
     backtest: BacktestModel = Field(default_factory=BacktestModel)
     evolution: EvolutionModel = Field(default_factory=EvolutionModel)
     islands: IslandsModel = Field(default_factory=IslandsModel)
     walk_forward: WalkForwardModel = Field(default_factory=WalkForwardModel)
     monte_carlo: MonteCarloModel = Field(default_factory=MonteCarloModel)
     sensitivity: SensitivityModel = Field(default_factory=SensitivityModel)
-    synthetic_validation: SyntheticValidationModel = Field(default_factory=SyntheticValidationModel)
-    reporting: ReportingModel = Field(default_factory=ReportingModel)
     top_n_strategies: int = Field(default=5, ge=1, le=50)
     top_n_dedup_rules: bool = True
     top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)
@@ -567,6 +615,21 @@ class RunConfig(BaseModel):
         default_factory=lambda: ["json", "readable", "python", "ninjascript"]
     )
     plotly_include_js: bool | str = True
+
+    @property
+    def effective_val_pct(self) -> float:
+        return self.validation.pct if self.validation.enabled else 0.0
+
+    @property
+    def uses_synthetic_bank(self) -> bool:
+        return bool(
+            self.in_sample.filters.synthetic.enabled
+            or (
+                self.validation.enabled
+                and self.validation.filters.enabled
+                and self.validation.filters.synthetic.enabled
+            )
+        )
 
     @field_validator("export_formats")
     @classmethod
@@ -579,10 +642,21 @@ class RunConfig(BaseModel):
         return v
 
     @model_validator(mode="after")
-    def _validate_island_overrides(self) -> "RunConfig":
+    def _validate_stages_and_islands(self) -> "RunConfig":
+        total = self.in_sample.pct + self.effective_val_pct
+        if total >= 1.0:
+            raise ValueError(
+                f"Invalid split percentages: in_sample.pct={self.in_sample.pct} + val_pct={self.effective_val_pct} must be < 1.0 (remainder is held out for Test)"
+            )
+
+        if self.uses_synthetic_bank and not self.data.synthetic_bank_path:
+            raise ValueError(
+                "Synthetic filter is enabled in in_sample or validation, but data.synthetic_bank_path is not set"
+            )
+
         if self.islands.islands:
             base_g = self.grammar.model_dump(exclude={"session_preset"})
-            base_f = self.fitness.model_dump()
+            base_f = self.in_sample.fitness.model_dump()
             for isl in self.islands.islands:
                 if isl.grammar is not None:
                     _merge_island_grammar(base_g, isl.grammar)
@@ -607,10 +681,21 @@ class RunConfig(BaseModel):
             raise ValueError(f"Unknown instrument preset '{self.instrument}'. Available: {list(presets)}")
         return presets[key]
 
+    def _rust_fitness_dict(self, override: dict[str, Any] | None = None) -> dict[str, Any]:
+        base = self.in_sample.fitness.model_dump()
+        if override:
+            base = FitnessModel(**{**base, **override}).model_dump()
+        return {
+            **base,
+            "min_trades": self.in_sample.filters.min_trades,
+            "max_drawdown_pct_limit": self.in_sample.filters.max_drawdown_pct,
+            "min_profit_factor": self.in_sample.filters.min_profit_factor,
+        }
+
     def to_rust_evolution_dict(self, instruments_yaml: Path | None = None) -> dict[str, Any]:
         inst = self.resolve_instrument(instruments_yaml)
         base_grammar = self.grammar.model_dump(exclude={"session_preset"})
-        base_fitness = self.fitness.model_dump()
+        base_fitness = self._rust_fitness_dict()
 
         islands_payload = None
         if self.islands.enabled and self.islands.islands:
@@ -623,7 +708,7 @@ class RunConfig(BaseModel):
                     ).model_dump(exclude={"session_preset"})
                 merged_fitness = None
                 if isl.fitness is not None:
-                    merged_fitness = FitnessModel(**{**base_fitness, **isl.fitness}).model_dump()
+                    merged_fitness = self._rust_fitness_dict(isl.fitness)
                 resolved_islands.append(
                     {
                         "name": isl.name,
@@ -740,10 +825,10 @@ def validate_run_config_environment(
         if not csv_path.is_file():
             raise FileNotFoundError(f"data.csv_path not found: {csv_path}")
         csv_info = engine.inspect_csv(str(csv_path), cfg.data.symbol)
-        if cfg.synthetic_validation.enabled and cfg.synthetic_validation.bank_path:
-            bank_p = Path(cfg.synthetic_validation.bank_path)
+        if cfg.data.synthetic_bank_path:
+            bank_p = Path(cfg.data.synthetic_bank_path)
             if not bank_p.is_file():
-                raise FileNotFoundError(f"synthetic_validation.bank_path not found: {bank_p}")
+                raise FileNotFoundError(f"data.synthetic_bank_path not found: {bank_p}")
             engine.inspect_synthetic_bank(str(bank_p))
 
     return {

@@ -153,7 +153,7 @@ helixquant run configs/mnq_15m_quick.yaml --seed 12345
 
 This runs:
 1. Evolution on the chronological **Train (In-Sample)** split (resolved random seeds are saved to `config.yaml` and `summary.json` so every run remains reproducible).
-2. Candidate selection on **Validation** (if `val_pct > 0`).
+2. Candidate evaluation/selection on **Validation** (`validation.enabled: true`).
 3. Out-of-sample evaluation on **Test (Holdout)**.
 4. **Monte Carlo** simulation and **Parameter Sensitivity** analysis.
 5. Artifact generation under `runs/<timestamp>_<experiment_name>/`:
@@ -221,9 +221,7 @@ instrument: MNQ
 data:
   csv_path: data/MNQ_15min_2024_2026_sample.csv
   symbol: null           # Optional override; inferred from filename if omitted
-  train_pct: 0.60        # Chronological In-Sample fraction (0 < train_pct)
-  val_pct: 0.20          # Validation fraction; 0.0 skips validation (train_pct + val_pct < 1.0)
-                         # Test (Holdout OOS) is automatically 1.0 - train_pct - val_pct
+  synthetic_bank_path: null
 
 grammar:
   max_depth: 4           # Maximum AST depth
@@ -243,20 +241,34 @@ grammar:
   max_bars_range: null   # Optional [min_bars, max_bars] time stop, e.g. [10, 80]
   enabled_indicators: [] # Empty = all 32 built-in indicators; or list e.g. ["Close", "EMA", "RSI", "ATR"]
 
-fitness:
-  mode: scalar           # "scalar" | "nsga2"
-  scalar_weights:        # Used when mode == "scalar"
-    - { metric: sharpe, weight: 0.40 }
-    - { metric: calmar, weight: 0.30 }
-    - { metric: profit_factor, weight: 0.20 }
-    - { metric: equity_r2, weight: 0.10 }
-  nsga2_objectives:      # Used when mode == "nsga2"
-    - { metric: calmar, direction: maximize }
-    - { metric: max_drawdown_pct, direction: minimize }
-    - { metric: node_count, direction: minimize }
-  min_trades: 30         # Minimum trades required to avoid infeasibility penalty
-  max_drawdown_pct_limit: 30.0
-  parsimony_coeff: 0.005 # Bloat penalty per AST node (scalar mode)
+in_sample:
+  pct: 0.60              # Chronological In-Sample fraction (0 < pct)
+  fitness:
+    mode: scalar         # "scalar" | "nsga2"
+    scalar_weights:      # Used when mode == "scalar"
+      - { metric: sharpe, weight: 0.40 }
+      - { metric: calmar, weight: 0.30 }
+      - { metric: profit_factor, weight: 0.20 }
+      - { metric: equity_r2, weight: 0.10 }
+    nsga2_objectives:    # Used when mode == "nsga2"
+      - { metric: calmar, direction: maximize }
+      - { metric: max_drawdown_pct, direction: minimize }
+      - { metric: node_count, direction: minimize }
+    parsimony_coeff: 0.005 # Bloat penalty per AST node (scalar mode)
+  filters:
+    min_trades: 30       # Minimum trades required to avoid infeasibility penalty
+    max_drawdown_pct: 30.0
+    min_profit_factor: null
+
+validation:
+  enabled: true
+  pct: 0.20              # Validation fraction (in_sample.pct + validation.pct < 1.0)
+  filters:
+    enabled: false       # false = evaluate-only (keep IS ranking); true = apply Val filters
+
+test:
+  enabled: false         # false = Holdout Test is never evaluated or touched
+  show_in_report: false
 
 backtest:
   initial_capital: 25000.0

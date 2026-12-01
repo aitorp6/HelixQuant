@@ -39,8 +39,10 @@ Use any of the following snake_case names inside `fitness.scalar_weights` or `fi
 
 1. **Insufficient Trades (`total_trades < min_trades`):**
    Returns `-1000.0 + (total_trades / min_trades) * 500.0`, giving evolution a smooth gradient toward strategies that trade frequently enough.
-2. **Excessive Drawdown (`max_drawdown_pct > max_drawdown_pct_limit`):**
+2. **Excessive Drawdown (`max_drawdown_pct > in_sample.filters.max_drawdown_pct`):**
    Returns `-500.0 - (max_drawdown_pct - max_drawdown_pct_limit) * 10.0`.
+3. **Low Profit Factor (`profit_factor < in_sample.filters.min_profit_factor`, when set):**
+   Returns `-250.0 - (min_profit_factor - profit_factor) * 100.0`.
 3. **Feasible Strategies:**
    $$\text{fitness} = \left(\sum_k w_k \cdot \text{metric}_k\right) - \text{parsimony\_coeff} \times \text{node\_count}$$
 
@@ -48,4 +50,4 @@ Use any of the following snake_case names inside `fitness.scalar_weights` or `fi
 
 ## Multi-Objective NSGA-II (`mode: nsga2`)
 
-Each objective is converted to minimization internally (negating `maximize` objectives). Infeasible candidates (`total_trades < min_trades` or `max_drawdown_pct > max_drawdown_pct_limit`) receive a large penalty vector so feasible candidates always dominate them. Survivors are selected by Pareto **non-dominated rank** first and **crowding distance** second, preserving a diverse trade-off frontier.
+Each objective is converted to minimization internally (negating `maximize` objectives). Infeasible candidates (`total_trades < min_trades`, `max_drawdown_pct > in_sample.filters.max_drawdown_pct`, or `profit_factor < min_profit_factor`) receive a large penalty vector so feasible candidates always dominate them. Survivors are selected by Pareto **non-dominated rank** first and **crowding distance** second, preserving a diverse trade-off frontier.

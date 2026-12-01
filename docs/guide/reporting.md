@@ -24,7 +24,7 @@ Each run creates an isolated timestamped directory under `runs/<YYYYMMDD_HHMMSS>
 
 ## Interactive HTML Report (`report.html`)
 
-By default, HelixQuant operates in **OOS Lockbox Mode** (`reporting.show_oos: false`), so `report.html` shows only **Train (IS)**, **Validation (Val)**, and **Synthetic** results to prevent selection bias. See [Research Methodology & OOS Lockbox](methodology.md) for the full workflow and how to unlock Test with `--reveal-oos`.
+By default, **`test.enabled` is `false`** (Test is untouched) and **`test.show_in_report` is `false`** (OOS Lockbox Mode), so `report.html` shows only **Train (IS)**, **Validation (Val)**, and **Synthetic** results to prevent selection bias. See [Research Methodology & OOS Lockbox](methodology.md) for the full workflow and how to unlock Test with `--reveal-oos`.
 
 Built modularly by `python/helixquant/reporting/stats.py`, `charts.py`, and `html_builder.py`:
 

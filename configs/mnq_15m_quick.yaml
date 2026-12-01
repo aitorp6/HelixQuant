@@ -4,8 +4,7 @@ instrument: MNQ
 
 data:
   csv_path: data/MNQ_15min_2024_2026_sample.csv
-  train_pct: 0.60
-  val_pct: 0.20
+  synthetic_bank_path: null
 
 grammar:
   max_depth: 3
@@ -22,16 +21,30 @@ grammar:
   allow_trailing: true
   allow_breakeven: true
 
-fitness:
-  mode: scalar
-  scalar_weights:
-    - { metric: sharpe, weight: 0.40 }
-    - { metric: calmar, weight: 0.30 }
-    - { metric: profit_factor, weight: 0.20 }
-    - { metric: equity_r2, weight: 0.10 }
-  min_trades: 30
-  max_drawdown_pct_limit: 30.0
-  parsimony_coeff: 0.005
+in_sample:
+  pct: 0.60
+  fitness:
+    mode: scalar
+    scalar_weights:
+      - { metric: sharpe, weight: 0.40 }
+      - { metric: calmar, weight: 0.30 }
+      - { metric: profit_factor, weight: 0.20 }
+      - { metric: equity_r2, weight: 0.10 }
+    parsimony_coeff: 0.005
+  filters:
+    min_trades: 30
+    max_drawdown_pct: 30.0
+    min_profit_factor: null
+
+validation:
+  enabled: true
+  pct: 0.20
+  filters:
+    enabled: false
+
+test:
+  enabled: false
+  show_in_report: false
 
 backtest:
   initial_capital: 25000.0

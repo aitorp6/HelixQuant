@@ -1,11 +1,14 @@
 experiment_name: mnq_15m_intraday
 output_dir: runs
 instrument: MNQ
+top_n_strategies: 10
+top_n_dedup_rules: true
+top_n_max_correlation: 0.85
+
 
 data:
   csv_path: data/MNQ_15min_2024_2026_sample.csv
-  train_pct: 0.60
-  val_pct: 0.20
+  synthetic_bank_path: null
 
 grammar:
   max_depth: 3
@@ -23,14 +26,28 @@ grammar:
   allow_trailing: true
   allow_breakeven: true
 
-fitness:
-  mode: nsga2
-  nsga2_objectives:
-    - { metric: calmar, direction: maximize }
-    - { metric: max_drawdown_pct, direction: minimize }
-    - { metric: node_count, direction: minimize }
-  min_trades: 30
-  max_drawdown_pct_limit: 25.0
+in_sample:
+  pct: 0.60
+  fitness:
+    mode: nsga2
+    nsga2_objectives:
+      - { metric: calmar, direction: maximize }
+      - { metric: max_drawdown_pct, direction: minimize }
+      - { metric: node_count, direction: minimize }
+  filters:
+    min_trades: 30
+    max_drawdown_pct: 25.0
+    min_profit_factor: null
+
+validation:
+  enabled: true
+  pct: 0.20
+  filters:
+    enabled: false
+
+test:
+  enabled: false
+  show_in_report: false
 
 backtest:
   initial_capital: 25000.0

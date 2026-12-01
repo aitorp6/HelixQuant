@@ -195,6 +195,24 @@ def score_synthetic_candidate(
     return (2, 0.5 * real_val + 0.5 * mean)
 
 
+def _passes_real_val_filters(metrics: dict[str, Any], flt: Any) -> bool:
+    if not flt.enabled:
+        return True
+    if int(metrics.get("total_trades", 0)) < flt.min_trades:
+        return False
+    if flt.min_profit_factor is not None and float(metrics.get("profit_factor", 0.0)) < flt.min_profit_factor:
+        return False
+    if flt.min_net_profit is not None and float(metrics.get("net_profit", 0.0)) < flt.min_net_profit:
+        return False
+    if flt.min_sharpe is not None and float(metrics.get("sharpe", 0.0)) < flt.min_sharpe:
+        return False
+    if flt.min_calmar is not None and float(metrics.get("calmar", 0.0)) < flt.min_calmar:
+        return False
+    if flt.max_drawdown_pct is not None and float(metrics.get("max_drawdown_pct", 0.0)) > flt.max_drawdown_pct:
+        return False
+    return True
+
+
 def _rank_hof_candidates(
     cfg: RunConfig,
     hof: list[dict[str, Any]],
@@ -204,58 +222,70 @@ def _rank_hof_candidates(
     val_range: tuple[int, int] | None,
     synth_bank_path: str | None,
 ) -> tuple[list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]], int, bool]:
-    sv_cfg = cfg.synthetic_validation
-    hof_synth_results: list[dict[str, Any]] | None = None
+    is_synth = cfg.in_sample.filters.synthetic
+    val_flt = cfg.validation.filters
+    val_synth = val_flt.synthetic
+
+    use_val_filters = val_range is not None and val_flt.enabled
+    use_val_synth = bool(use_val_filters and val_synth.enabled and synth_bank_path)
+    use_is_synth = bool(is_synth.enabled and synth_bank_path)
+
+    hof_val_synth_results: list[dict[str, Any]] | None = None
     hof_is_synth_results: list[dict[str, Any]] | None = None
-    if synth_bank_path and sv_cfg.rank_hof_by_synthetic and hof:
+    if hof and (use_val_synth or use_is_synth):
         fast_eval_bt = {**bt_record_cfg, "record_trades": False, "record_equity": False}
-        s_start, s_end = val_range if val_range is not None else (train_s, train_e)
-        hof_synth_results = engine.evaluate_batch_on_synthetic_bank(
-            synth_bank_path,
-            [c["genome"] for c in hof],
-            fast_eval_bt,
-            s_start,
-            s_end,
-        )
-        if val_range is not None and sv_cfg.require_is_center:
+        genomes = [c["genome"] for c in hof]
+        if use_val_synth and val_range is not None:
+            hof_val_synth_results = engine.evaluate_batch_on_synthetic_bank(
+                synth_bank_path, genomes, fast_eval_bt, val_range[0], val_range[1]
+            )
+        if use_is_synth:
             hof_is_synth_results = engine.evaluate_batch_on_synthetic_bank(
-                synth_bank_path,
-                [c["genome"] for c in hof],
-                fast_eval_bt,
-                train_s,
-                train_e,
+                synth_bank_path, genomes, fast_eval_bt, train_s, train_e
             )
 
     ranked_rows: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
-    required_tier = 2
+    required_tier = 3 if (use_val_filters and use_is_synth) else 2
+    using_filters = use_val_filters or use_is_synth
+
     if val_range is not None and hof:
         vs, ve = val_range
-        is_zmax = sv_cfg.max_zscore_is if sv_cfg.max_zscore_is is not None else sv_cfg.max_zscore
-        if hof_is_synth_results is not None:
-            required_tier = 3
         for idx_c, cand in enumerate(hof):
             v_res = engine.run_backtest(
                 cfg.data.csv_path, cand["genome"], bt_record_cfg, vs, ve, cfg.data.symbol
             )
-            if hof_synth_results is not None:
-                val_tier, val_sc = score_synthetic_candidate(
-                    v_res["metrics"],
-                    hof_synth_results[idx_c],
-                    mode=sv_cfg.ranking_mode,
-                    metric=sv_cfg.ranking_metric,
-                    max_zscore=sv_cfg.max_zscore,
-                    min_trades=sv_cfg.min_val_trades,
-                    min_pf_quantile=sv_cfg.min_val_synth_pf_quantile,
-                    min_pf_value=sv_cfg.min_val_synth_pf,
-                )
+            fit_val = float(cand.get("fitness", 0.0))
+
+            if use_val_filters:
+                real_ok = _passes_real_val_filters(v_res["metrics"], val_flt)
+                if hof_val_synth_results is not None:
+                    val_tier, val_sc = score_synthetic_candidate(
+                        v_res["metrics"],
+                        hof_val_synth_results[idx_c],
+                        mode=val_synth.ranking_mode,
+                        metric=val_synth.ranking_metric,
+                        max_zscore=val_synth.max_zscore,
+                        min_trades=max(val_flt.min_trades, val_synth.min_trades),
+                        min_pf_quantile=val_synth.min_pf_quantile,
+                        min_pf_value=val_synth.min_pf,
+                    )
+                    if not real_ok:
+                        val_tier = 0
+                        val_sc = min(val_sc, -1000.0)
+                else:
+                    val_tier = 2 if real_ok else 0
+                    val_sc = float(v_res["metrics"].get("sharpe", 0.0)) if real_ok else -999.0
+
                 if hof_is_synth_results is not None:
                     is_tier, is_sc = score_synthetic_candidate(
                         cand.get("metrics") or {},
                         hof_is_synth_results[idx_c],
-                        mode=sv_cfg.ranking_mode,
-                        metric=sv_cfg.ranking_metric,
-                        max_zscore=is_zmax,
-                        min_trades=sv_cfg.min_val_trades,
+                        mode=is_synth.ranking_mode,
+                        metric=is_synth.ranking_metric,
+                        max_zscore=is_synth.max_zscore,
+                        min_trades=is_synth.min_trades,
+                        min_pf_quantile=is_synth.min_pf_quantile,
+                        min_pf_value=is_synth.min_pf,
                     )
                     if val_tier == 2 and is_tier == 2:
                         tier, sc = 3, val_sc
@@ -267,10 +297,21 @@ def _rank_hof_candidates(
                         tier, sc = 0, min(val_sc, is_sc)
                 else:
                     tier, sc = val_tier, val_sc
+            elif hof_is_synth_results is not None:
+                tier, sc = score_synthetic_candidate(
+                    cand.get("metrics") or {},
+                    hof_is_synth_results[idx_c],
+                    mode=is_synth.ranking_mode,
+                    metric=is_synth.ranking_metric,
+                    max_zscore=is_synth.max_zscore,
+                    min_trades=is_synth.min_trades,
+                    min_pf_quantile=is_synth.min_pf_quantile,
+                    min_pf_value=is_synth.min_pf,
+                )
             else:
-                tier = 2 if v_res["metrics"]["total_trades"] >= 5 else 0
-                sc = v_res["metrics"]["sharpe"] if tier > 0 else -999.0
-            ranked_rows.append((tier, sc, float(cand.get("fitness", 0.0)), cand, v_res))
+                tier, sc = 2, fit_val
+
+            ranked_rows.append((tier, sc, fit_val, cand, v_res))
         ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
     else:
         for idx_c, cand in enumerate(hof):
@@ -284,22 +325,25 @@ def _rank_hof_candidates(
                     train_e,
                     cfg.data.symbol,
                 )
-            if hof_synth_results is not None:
+            fit_val = float(cand.get("fitness", 0.0))
+            if hof_is_synth_results is not None:
                 tier, sc = score_synthetic_candidate(
                     cand.get("metrics") or {},
-                    hof_synth_results[idx_c],
-                    mode=sv_cfg.ranking_mode,
-                    metric=sv_cfg.ranking_metric,
-                    max_zscore=sv_cfg.max_zscore,
-                    min_trades=sv_cfg.min_val_trades,
+                    hof_is_synth_results[idx_c],
+                    mode=is_synth.ranking_mode,
+                    metric=is_synth.ranking_metric,
+                    max_zscore=is_synth.max_zscore,
+                    min_trades=is_synth.min_trades,
+                    min_pf_quantile=is_synth.min_pf_quantile,
+                    min_pf_value=is_synth.min_pf,
                 )
             else:
-                tier, sc = 2, float(cand.get("fitness", 0.0))
-            ranked_rows.append((tier, sc, float(cand.get("fitness", 0.0)), cand, corr_bt))
-        if hof_synth_results is not None:
+                tier, sc = 2, fit_val
+            ranked_rows.append((tier, sc, fit_val, cand, corr_bt))
+        if hof_is_synth_results is not None:
             ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
 
-    return ranked_rows, required_tier, (hof_synth_results is not None)
+    return ranked_rows, required_tier, using_filters
 
 
 def run_experiment(
@@ -312,7 +356,7 @@ def run_experiment(
 
     inst = cfg.resolve_instrument()
     splits = engine.split_dataset_indices(
-        cfg.data.csv_path, cfg.data.train_pct, cfg.data.val_pct, cfg.data.symbol
+        cfg.data.csv_path, cfg.in_sample.pct, cfg.effective_val_pct, cfg.data.symbol
     )
     train_s, train_e = splits["train"]
     val_range = splits.get("val")
@@ -327,17 +371,17 @@ def run_experiment(
         "record_equity": True,
     }
 
-    sv_cfg = cfg.synthetic_validation
-    synth_bank_path = (
-        sv_cfg.bank_path if sv_cfg.enabled and sv_cfg.bank_path else None
+    synth_bank_path = cfg.data.synthetic_bank_path
+    has_filters = bool(
+        (val_range is not None and cfg.validation.filters.enabled)
+        or cfg.in_sample.filters.synthetic.enabled
     )
     can_retry = bool(
-        sv_cfg.retry_until_top_n
-        and synth_bank_path
-        and sv_cfg.rank_hof_by_synthetic
-        and sv_cfg.max_seed_retries > 0
+        cfg.validation.retry_until_top_n
+        and has_filters
+        and cfg.validation.max_seed_retries > 0
     )
-    max_attempts = (1 + sv_cfg.max_seed_retries) if can_retry else 1
+    max_attempts = (1 + cfg.validation.max_seed_retries) if can_retry else 1
 
     passing_pool: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
     best_fallback: tuple[int, float, float, dict[str, Any], dict[str, Any] | None] | None = None
@@ -360,7 +404,7 @@ def run_experiment(
             attempt_cfg = cfg.model_copy(deep=True)
             attempt_cfg.evolution.seed = attempt_seed
             if on_retry is not None:
-                on_retry(attempt, sv_cfg.max_seed_retries, len(top_candidates), cfg.top_n_strategies, attempt_seed)
+                on_retry(attempt, cfg.validation.max_seed_retries, len(top_candidates), cfg.top_n_strategies, attempt_seed)
 
         seeds_tried.append(attempt_seed)
         evo_res = engine.run_evolution(
@@ -427,7 +471,7 @@ def run_experiment(
             writer.writerows(flat_rows)
 
     synthetic_fallback_used = False
-    if using_synth and sv_cfg.strict_discard:
+    if using_synth and cfg.validation.strict_discard:
         if not top_candidates and best_fallback is not None:
             top_candidates = [(best_fallback[1], best_fallback[3], best_fallback[4])]
             synthetic_fallback_used = True
@@ -443,7 +487,7 @@ def run_experiment(
     def _build_eq_segments(
         train_bt: dict[str, Any],
         val_bt: dict[str, Any] | None,
-        test_bt: dict[str, Any],
+        test_bt: dict[str, Any] | None,
     ) -> list[tuple[str, list[dict[str, Any]], str]]:
         segs: list[tuple[str, list[dict[str, Any]], str]] = [
             ("Train (IS)", train_bt["equity_curve"], "#1f77b4")
@@ -458,7 +502,7 @@ def run_experiment(
             rebased = [{**p, "equity": p["equity"] + offset} for p in val_bt["equity_curve"]]
             segs.append(("Validation", rebased, "#ff7f0e"))
             last_eq = rebased[-1]["equity"]
-        if test_bt["equity_curve"]:
+        if test_bt and test_bt["equity_curve"]:
             offset = last_eq - cfg.backtest.initial_capital
             rebased = [{**p, "equity": p["equity"] + offset} for p in test_bt["equity_curve"]]
             segs.append(("Test (OOS)", rebased, "#2ca02c"))
@@ -466,6 +510,7 @@ def run_experiment(
 
     top_strategies: list[dict[str, Any]] = []
     strategies_summary: list[dict[str, Any]] = []
+    show_oos = bool(cfg.test.enabled and cfg.test.show_in_report)
 
     for rank_idx, (_score, entry, cand_bt) in enumerate(top_candidates, start=1):
         val_bt = cand_bt if val_range is not None else None
@@ -473,11 +518,15 @@ def run_experiment(
         train_bt = engine.run_backtest(
             cfg.data.csv_path, genome, bt_record_cfg, train_s, train_e, cfg.data.symbol
         )
-        test_bt = engine.run_backtest(
-            cfg.data.csv_path, genome, bt_record_cfg, test_s, test_e, cfg.data.symbol
+        test_bt = (
+            engine.run_backtest(
+                cfg.data.csv_path, genome, bt_record_cfg, test_s, test_e, cfg.data.symbol
+            )
+            if cfg.test.enabled
+            else None
         )
 
-        if cfg.reporting.show_oos:
+        if show_oos and test_bt is not None:
             mc_trades = test_bt["trades"] if len(test_bt["trades"]) >= 10 else (train_bt["trades"] + (val_bt["trades"] if val_bt else []))
             sens_start, sens_end = test_s, test_e
         else:
@@ -511,9 +560,9 @@ def run_experiment(
 
         eq_segments = _build_eq_segments(train_bt, val_bt, test_bt)
         research_trades = train_bt["trades"] + (val_bt["trades"] if val_bt else [])
-        all_trades = research_trades + test_bt["trades"]
+        all_trades = research_trades + (test_bt["trades"] if test_bt is not None else [])
         dir_stats = compute_direction_stats(
-            all_trades if cfg.reporting.show_oos else research_trades,
+            all_trades if show_oos else research_trades,
             initial_capital=cfg.backtest.initial_capital,
         )
 
@@ -529,7 +578,7 @@ def run_experiment(
                 "fitness": entry.get("fitness", 0.0),
                 "train_metrics": train_bt["metrics"],
                 "val_metrics": val_bt["metrics"] if val_bt else None,
-                "test_metrics": test_bt["metrics"],
+                "test_metrics": test_bt["metrics"] if test_bt is not None else None,
                 "direction_stats": dir_stats,
             },
         )
@@ -556,12 +605,13 @@ def run_experiment(
                         synth_bank_path, genome, fast_bt, val_range[0], val_range[1]
                     ),
                 }
-            periods_map["Test"] = {
-                "real": test_bt["metrics"],
-                "synthetic": engine.evaluate_on_synthetic_bank(
-                    synth_bank_path, genome, fast_bt, test_s, test_e
-                ),
-            }
+            if test_bt is not None:
+                periods_map["Test"] = {
+                    "real": test_bt["metrics"],
+                    "synthetic": engine.evaluate_on_synthetic_bank(
+                        synth_bank_path, genome, fast_bt, test_s, test_e
+                    ),
+                }
             synth_val_res = {
                 "bank_path": synth_bank_path,
                 "periods": periods_map,
@@ -575,7 +625,11 @@ def run_experiment(
             "contracts": cfg.backtest.contracts,
             "initial_capital": cfg.backtest.initial_capital,
             "warmup_bars": cfg.backtest.warmup_bars,
-            "metrics": test_bt["metrics"] if cfg.reporting.show_oos else (val_bt["metrics"] if val_bt else train_bt["metrics"]),
+            "metrics": (
+                test_bt["metrics"]
+                if (show_oos and test_bt is not None)
+                else (val_bt["metrics"] if val_bt else train_bt["metrics"])
+            ),
         }
         for fmt in cfg.export_formats:
             content, ext = export_strategy(fmt, genome, rank_export_meta)
@@ -590,7 +644,11 @@ def run_experiment(
             if target_period:
                 s_data = target_period.get("synthetic") or {}
                 r_data = target_period.get("real") or {}
-                metric_key = cfg.synthetic_validation.ranking_metric
+                metric_key = (
+                    cfg.validation.filters.synthetic.ranking_metric
+                    if (val_range is not None and cfg.validation.filters.enabled and cfg.validation.filters.synthetic.enabled)
+                    else cfg.in_sample.filters.synthetic.ranking_metric
+                )
                 metric_stats = s_data.get(metric_key) or {}
                 mean_val = float(metric_stats.get("mean", 0.0))
                 std_val = float(metric_stats.get("std", 0.0))
@@ -613,7 +671,7 @@ def run_experiment(
                 "genome": genome,
                 "train_metrics": train_bt["metrics"],
                 "val_metrics": val_bt["metrics"] if val_bt else None,
-                "test_metrics": test_bt["metrics"],
+                "test_metrics": test_bt["metrics"] if test_bt is not None else None,
                 "direction_stats": dir_stats,
                 "equity_segments": eq_segments,
                 "trades": all_trades,
@@ -630,7 +688,7 @@ def run_experiment(
                 "fitness": entry.get("fitness", 0.0),
                 "train_metrics": train_bt["metrics"],
                 "val_metrics": val_bt["metrics"] if val_bt else None,
-                "test_metrics": test_bt["metrics"],
+                "test_metrics": test_bt["metrics"] if test_bt is not None else None,
                 "synthetic_summary": synth_summary,
             }
         )
@@ -658,7 +716,8 @@ def run_experiment(
         "synthetic_fallback_used": synthetic_fallback_used,
         "top_n_strategies": len(top_strategies),
         "best_island": primary.get("island_name"),
-        "show_oos": cfg.reporting.show_oos,
+        "test_enabled": cfg.test.enabled,
+        "show_oos": show_oos,
         "train_metrics": primary["train_metrics"],
         "val_metrics": primary["val_metrics"],
         "test_metrics": primary["test_metrics"],
@@ -677,7 +736,7 @@ def run_experiment(
         include_plotlyjs=cfg.plotly_include_js,
         hall_of_fame=hof,
         top_strategies=top_strategies,
-        show_oos=cfg.reporting.show_oos,
+        show_oos=show_oos,
     )
     _ensure_run_dir(run_dir, cfg)
     (run_dir / "report.html").write_text(html_str, encoding="utf-8")
@@ -690,7 +749,11 @@ def run_experiment(
         "contracts": cfg.backtest.contracts,
         "initial_capital": cfg.backtest.initial_capital,
         "warmup_bars": cfg.backtest.warmup_bars,
-        "metrics": primary["test_metrics"] if cfg.reporting.show_oos else (primary["val_metrics"] or primary["train_metrics"]),
+        "metrics": (
+            primary["test_metrics"]
+            if (show_oos and primary["test_metrics"] is not None)
+            else (primary["val_metrics"] or primary["train_metrics"])
+        ),
     }
     exports_dir = run_dir / "exports"
     exports_dir.mkdir(parents=True, exist_ok=True)

@@ -614,6 +614,11 @@ def build_html_report(
             '<div class="banner banner-oos">🔓 <b>Out-of-Sample (Test) Revealed:</b> '
             'Test metrics, equity curves, and trades are visible in this report.</div>'
         )
+    elif summary.get("test_enabled", True) is False:
+        lockbox_banner = (
+            '<div class="banner banner-lockbox">🔒 <b>Test (Out-of-Sample) Disabled:</b> '
+            'The Test split was not evaluated or touched during this run.</div>'
+        )
     else:
         lockbox_banner = (
             '<div class="banner banner-lockbox">🔒 <b>OOS Lockbox Mode:</b> '

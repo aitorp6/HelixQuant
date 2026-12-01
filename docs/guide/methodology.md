@@ -15,12 +15,12 @@ flowchart LR
     C --> D["4. Open Sealed OOS<br/>(--reveal-oos Once)"]
 ```
 
-### 1. Evolve & Inspect in OOS Lockbox Mode (Default)
+### 1. Evolve & Inspect with Test Disabled or Locked (Default)
 
-By default, `reporting.show_oos` is `false`:
+By default, **`test.enabled` is `false`** (Test is not even backtested or touched) and **`test.show_in_report` is `false`** (Lockbox Mode when enabled):
 
 - **`helixquant run <config.yaml> --seed random`** prints a Rich summary table containing **only Train, Validation, and Synthetic stats** (`Synth Mean`, `Synth Z`, `Synth %+`). Raw `test_metrics` JSON is **not** printed.
-- **`report.html`** hides all Test (OOS) metrics, Test equity segments, Test trades, and Test synthetic rows, displaying a **🔒 OOS Lockbox Mode** banner instead.
+- **`report.html`** hides all Test (OOS) metrics, equity segments, trades, and synthetic rows, displaying **🔒 Test (Out-of-Sample) Disabled** (when `test.enabled: false`) or **🔒 OOS Lockbox Mode** (when `test.enabled: true` and `test.show_in_report: false`).
 - **Monte Carlo & Parameter Sensitivity** inside `run_experiment` are computed on **Validation / Research** data rather than Test, preventing indirect OOS leakage through stress-test charts.
 
 Use this stage to evaluate:
@@ -76,8 +76,9 @@ Only **after** finalizing your choice, regenerate the HTML report with `--reveal
 You can hide it again anytime with `--hide-oos`, or permanently enable OOS display in YAML if needed:
 
 ```yaml
-reporting:
-  show_oos: true   # Default is false (OOS Lockbox Mode)
+test:
+  enabled: true
+  show_in_report: true   # Default is false (and test.enabled is false by default)
 ```
 
 > [!WARNING]
