@@ -837,3 +837,74 @@ def test_synthetic_ranking_modes_zscore_iqr_gaussian_blend():
     # profit_factor requires mean > 1.0
     assert score_synthetic_candidate(real_a, synth_a, mode="zscore", metric="profit_factor")[0] == 2
     assert score_synthetic_candidate(real_b, synth_b, mode="zscore", metric="profit_factor")[0] == 0
+
+
+def test_oos_lockbox_reveal_and_verify_methodology(tmp_path: Path, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    cli_runner = CliRunner()
+    cfg_path = tmp_path / "lockbox_exp.yaml"
+    runs_dir = tmp_path / "lockbox_runs"
+    cfg_path.write_text(
+        f"experiment_name: lockbox_test\n"
+        f"output_dir: {runs_dir}\n"
+        f"instrument: MNQ\n"
+        f"data:\n"
+        f"  csv_path: data/MNQ_15min_2024_2026_sample.csv\n"
+        f"  train_pct: 0.6\n"
+        f"  val_pct: 0.2\n"
+        f"evolution:\n"
+        f"  population_size: 10\n"
+        f"  generations: 2\n"
+        f"  hall_of_fame_size: 4\n"
+        f"monte_carlo:\n"
+        f"  enabled: true\n"
+        f"  simulations: 10\n"
+        f"sensitivity:\n"
+        f"  enabled: false\n"
+        f"top_n_strategies: 2\n"
+        f"export_formats: [json]\n"
+        f"plotly_include_js: false\n",
+        encoding="utf-8",
+    )
+
+    # 1. `helixquant run` hides Test (OOS) by default in CLI and report.html
+    res_run = cli_runner.invoke(app, ["run", str(cfg_path), "--seed", "123"])
+    assert res_run.exit_code == 0, res_run.stdout
+    assert "OOS Lockbox active" in res_run.stdout
+    assert '"test_metrics"' not in res_run.stdout
+
+    run_dirs = list(runs_dir.iterdir())
+    assert len(run_dirs) == 1
+    rdir = run_dirs[0]
+    html_locked = (rdir / "report.html").read_text(encoding="utf-8")
+    assert "OOS Lockbox Mode" in html_locked
+    assert "Out-of-Sample (Test)" not in html_locked
+    assert "Test Net (OOS)" not in html_locked
+
+    # 2. `helixquant report --reveal-oos` reveals Test; `--hide-oos` locks it again
+    res_rev = cli_runner.invoke(app, ["report", str(rdir), "--reveal-oos"])
+    assert res_rev.exit_code == 0, res_rev.stdout
+    html_revealed = (rdir / "report.html").read_text(encoding="utf-8")
+    assert "Out-of-Sample (Test)" in html_revealed
+    assert "Test Net (OOS)" in html_revealed
+
+    res_hide = cli_runner.invoke(app, ["report", str(rdir), "--hide-oos"])
+    assert res_hide.exit_code == 0, res_hide.stdout
+    html_re_locked = (rdir / "report.html").read_text(encoding="utf-8")
+    assert "OOS Lockbox Mode" in html_re_locked
+    assert "Test Net (OOS)" not in html_re_locked
+
+    # 3. `helixquant verify-methodology --config ... --seeds 2`
+    verdict_path = tmp_path / "verdict.json"
+    res_vm = cli_runner.invoke(
+        app,
+        ["verify-methodology", "--config", str(cfg_path), "--seeds", "2", "-o", str(verdict_path)],
+    )
+    assert res_vm.exit_code == 0, res_vm.stdout
+    assert "Methodology OOS Verdict" in res_vm.stdout
+    assert "OOS Positive Rate:" in res_vm.stdout
+    verdict = json.loads(verdict_path.read_text(encoding="utf-8"))
+    assert verdict["runs_evaluated"] == 2
+    assert "oos_sharpe" in verdict
+    assert "oos_net_profit" in verdict
+    assert verdict["lower_ranks_oos_sharpe"] is not None

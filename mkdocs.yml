@@ -72,6 +72,7 @@ nav:
       - CLI Reference: guide/cli.md
       - Heterogeneous Island Model: guide/islands.md
       - Backtesting & Validation: guide/validation.md
+      - Research Methodology & Lockbox: guide/methodology.md
       - Reports & Artifacts: guide/reporting.md
       - Strategy Exporters: guide/exporters.md
   - Reference:

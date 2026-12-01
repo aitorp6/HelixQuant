@@ -25,7 +25,11 @@ from helixquant.exporters import (
     sanitize_strategy_identifier,
 )
 from helixquant.reporting import build_html_report
-from helixquant.runner import run_experiment, run_walk_forward_experiment
+from helixquant.runner import (
+    aggregate_methodology_runs,
+    run_experiment,
+    run_walk_forward_experiment,
+)
 
 app = typer.Typer(
     help=(
@@ -414,9 +418,70 @@ def run(
         run_dir = run_experiment(cfg, on_generation=_on_gen)
 
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    strat_sum_path = run_dir / "strategies_summary.json"
+    strat_rows = (
+        json.loads(strat_sum_path.read_text(encoding="utf-8"))
+        if strat_sum_path.exists()
+        else []
+    )
     console.print(f"[green]Experiment completed:[/green] {run_dir}")
     console.print(f"HTML Report: {run_dir / 'report.html'}")
-    console.print_json(data={"test_metrics": summary.get("test_metrics")})
+
+    if strat_rows:
+        has_val = any(r.get("val_metrics") for r in strat_rows)
+        has_synth = any(r.get("synthetic_summary") for r in strat_rows)
+        scope = "Val" if has_val else "Train"
+        res_table = Table(title=f"Top {len(strat_rows)} Strategies (Research Summary — OOS Locked)")
+        res_table.add_column("Rank", justify="right")
+        res_table.add_column("Island")
+        res_table.add_column("Train Fit", justify="right")
+        res_table.add_column("Train Net", justify="right")
+        res_table.add_column(f"{scope} Net", justify="right")
+        res_table.add_column(f"{scope} Sharpe", justify="right")
+        res_table.add_column(f"{scope} PF", justify="right")
+        res_table.add_column(f"{scope} DD%", justify="right")
+        res_table.add_column(f"{scope} Trades", justify="right")
+        if has_synth:
+            res_table.add_column("Synth Mean", justify="right")
+            res_table.add_column("Synth Z", justify="right")
+            res_table.add_column("Synth %+", justify="right")
+        for r in strat_rows:
+            tr = r.get("train_metrics") or {}
+            va = r.get("val_metrics") or {}
+            focus = va if va else tr
+            row_vals = [
+                f"#{r.get('rank', '')}",
+                str(r.get("island_name") or "-"),
+                f"{float(r.get('fitness', 0.0)):.3f}",
+                f"${float(tr.get('net_profit', 0.0)):,.0f}",
+                f"${float(focus.get('net_profit', 0.0)):,.0f}",
+                f"{float(focus.get('sharpe', 0.0)):.2f}",
+                f"{float(focus.get('profit_factor', 0.0)):.2f}",
+                f"{float(focus.get('max_drawdown_pct', 0.0)):.2f}%",
+                f"{int(focus.get('total_trades', 0))} ({int(focus.get('long_trades', 0))}L/{int(focus.get('short_trades', 0))}S)",
+            ]
+            if has_synth:
+                ss = r.get("synthetic_summary") or {}
+                if ss:
+                    row_vals.extend(
+                        [
+                            f"{float(ss.get('mean', 0.0)):.2f}",
+                            f"{float(ss.get('zscore', 0.0)):+.2f}",
+                            f"{float(ss.get('pct_positive', 0.0))*100:.0f}%",
+                        ]
+                    )
+                else:
+                    row_vals.extend(["-", "-", "-"])
+            res_table.add_row(*row_vals)
+        console.print(res_table)
+
+    if cfg.reporting.show_oos:
+        console.print_json(data={"test_metrics": summary.get("test_metrics")})
+    else:
+        console.print(
+            f"[dim]OOS Lockbox active: Test metrics are hidden to prevent selection bias. "
+            f"Run `helixquant report {run_dir} --reveal-oos` after finalizing selection.[/dim]"
+        )
 
 
 @app.command("walk-forward")
@@ -480,13 +545,28 @@ def backtest(
 
 
 @app.command()
-def report(run_dir: Path = typer.Argument(..., help="Experiment directory")) -> None:
+def report(
+    run_dir: Path = typer.Argument(..., help="Experiment directory"),
+    reveal_oos: bool | None = typer.Option(
+        None,
+        "--reveal-oos/--hide-oos",
+        help="Reveal or hide Out-of-Sample (Test) metrics, equity, and trades in report.html.",
+    ),
+) -> None:
     """Regenerate the HTML report from `report_payload.json`."""
     payload = json.loads((run_dir / "report_payload.json").read_text(encoding="utf-8"))
+    if reveal_oos is not None:
+        payload["show_oos"] = reveal_oos
     html_str = build_html_report(**payload)
     out = run_dir / "report.html"
     out.write_text(html_str, encoding="utf-8")
-    console.print(f"[green]Report regenerated:[/green] {out}")
+    effective_oos = (
+        reveal_oos
+        if reveal_oos is not None
+        else bool((payload.get("summary") or {}).get("show_oos", False))
+    )
+    mode_label = "[yellow]OOS Revealed[/yellow]" if effective_oos else "[cyan]OOS Lockbox[/cyan]"
+    console.print(f"[green]Report regenerated[/green] ({mode_label}): {out}")
 
 
 @app.command()
@@ -653,6 +733,109 @@ def validate_synthetic(
             f"{synth_res['profitable_pct']:.1f}%",
         )
     console.print(table)
+
+
+@app.command("verify-methodology")
+def verify_methodology(
+    run_dirs: list[Path] = typer.Argument(
+        None,
+        help="Existing run directories to aggregate (omit if using --config --seeds).",
+    ),
+    config: Path | None = typer.Option(
+        None,
+        "--config",
+        "-c",
+        help="Run N independent random-seed experiments from this YAML and aggregate blind Rank-#1 OOS outcomes.",
+    ),
+    seeds: int = typer.Option(
+        5,
+        "--seeds",
+        "-n",
+        min=1,
+        help="Number of independent random-seed runs to execute when --config is provided.",
+    ),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Optional JSON path to save aggregated methodology verdict.",
+    ),
+) -> None:
+    """Aggregate blind Rank-#1 OOS outcomes across multiple seeds/runs without per-strategy leakage."""
+    target_dirs: list[Path] = list(run_dirs or [])
+    if config is not None:
+        raw_cfg, _ = _load_and_validate_or_exit(config)
+        with Progress(
+            SpinnerColumn(),
+            TextColumn("[progress.description]{task.description}"),
+            BarColumn(),
+            TextColumn("{task.completed}/{task.total}"),
+            console=console,
+        ) as progress:
+            task_id = progress.add_task(
+                f"Running {seeds} blind seeds for {raw_cfg.experiment_name}...",
+                total=seeds,
+            )
+            for idx in range(seeds):
+                run_cfg = raw_cfg.model_copy(deep=True)
+                run_cfg.evolution.seed = None
+                run_cfg.monte_carlo.seed = None
+                run_cfg.reporting.show_oos = False
+                rdir = run_experiment(run_cfg)
+                target_dirs.append(rdir)
+                progress.update(
+                    task_id,
+                    completed=idx + 1,
+                    description=f"Completed blind seed {idx + 1}/{seeds}",
+                )
+
+    if not target_dirs:
+        console.print("[red]Provide run directories or --config <yaml> --seeds N.[/red]")
+        raise typer.Exit(code=1)
+
+    verdict = aggregate_methodology_runs(target_dirs)
+    if verdict["runs_evaluated"] == 0:
+        console.print("[red]No valid runs with summary.json/test_metrics found.[/red]")
+        raise typer.Exit(code=1)
+
+    tbl = Table(title=f"Methodology OOS Verdict (Blind Rank #1 across {verdict['runs_evaluated']} runs)")
+    tbl.add_column("Metric")
+    tbl.add_column("Mean", justify="right")
+    tbl.add_column("Median", justify="right")
+    tbl.add_column("P25 .. P75", justify="right")
+    tbl.add_column("Min .. Max", justify="right")
+
+    def _add_row(label: str, stats: dict | None, fmt: str = ".2f", prefix: str = "", suffix: str = "") -> None:
+        if not stats:
+            return
+        tbl.add_row(
+            label,
+            f"{prefix}{stats['mean']:{fmt}}{suffix}",
+            f"{prefix}{stats['median']:{fmt}}{suffix}",
+            f"{prefix}{stats['p25']:{fmt}}{suffix} .. {prefix}{stats['p75']:{fmt}}{suffix}",
+            f"{prefix}{stats['min']:{fmt}}{suffix} .. {prefix}{stats['max']:{fmt}}{suffix}",
+        )
+
+    _add_row("OOS Net Profit", verdict["oos_net_profit"], ",.0f", prefix="$")
+    _add_row("OOS Sharpe", verdict["oos_sharpe"], ".2f")
+    _add_row("OOS Profit Factor", verdict["oos_profit_factor"], ".2f")
+    _add_row("OOS Max DD", verdict["oos_max_drawdown_pct"], ".2f", suffix="%")
+    _add_row("OOS Trades", verdict["oos_total_trades"], ".1f")
+    if verdict["val_to_oos_sharpe_retention"] is not None:
+        _add_row("Val → OOS Sharpe Retention", verdict["val_to_oos_sharpe_retention"], ".2f")
+    if verdict["lower_ranks_oos_sharpe"] is not None:
+        _add_row("Ranks #2+ OOS Sharpe (Cohort)", verdict["lower_ranks_oos_sharpe"], ".2f")
+
+    console.print(tbl)
+    console.print(
+        f"[bold]OOS Positive Rate:[/bold] {verdict['positive_oos_runs']}/{verdict['runs_evaluated']} "
+        f"({verdict['positive_oos_rate'] * 100:.1f}%)"
+    )
+
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(json.dumps(verdict, indent=2), encoding="utf-8")
+        console.print(f"[green]Saved methodology verdict:[/green] {output}")
 
 
 if __name__ == "__main__":

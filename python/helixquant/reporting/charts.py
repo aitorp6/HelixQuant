@@ -506,7 +506,10 @@ def build_edge_and_holding_chart(trades: list[dict[str, Any]]) -> go.Figure | No
     return fig
 
 
-def build_top_strategies_comparison_chart(top_strategies: list[dict[str, Any]]) -> go.Figure | None:
+def build_top_strategies_comparison_chart(
+    top_strategies: list[dict[str, Any]],
+    show_oos: bool = False,
+) -> go.Figure | None:
     if len(top_strategies) < 2:
         return None
     fig = go.Figure()
@@ -517,15 +520,17 @@ def build_top_strategies_comparison_chart(top_strategies: list[dict[str, Any]]) 
         label = f"#{rank}" + (f" ({island})" if island else "")
         segs = item.get("equity_segments") or []
         chosen = None
-        for seg_name, pts, _color in segs:
-            if "Test" in seg_name and pts:
-                chosen = (seg_name, pts)
-                break
-        if chosen is None and segs:
-            for seg_name, pts, _color in reversed(segs):
-                if pts:
+        if show_oos:
+            for seg_name, pts, _color in segs:
+                if "Test" in seg_name and pts:
                     chosen = (seg_name, pts)
                     break
+        if chosen is None and segs:
+            for seg_name, pts, _color in reversed(segs):
+                if (not show_oos and "Test" in seg_name) or not pts:
+                    continue
+                chosen = (seg_name, pts)
+                break
         if chosen is None:
             continue
         _seg_name, pts = chosen
@@ -539,8 +544,13 @@ def build_top_strategies_comparison_chart(top_strategies: list[dict[str, Any]]) 
 
     if added < 2:
         return None
+    chart_title = (
+        "Out-of-Sample (Test) PnL Comparison — Top Strategies ($)"
+        if show_oos
+        else "Validation / IS PnL Comparison — Top Strategies ($)"
+    )
     fig.update_layout(
-        title="Out-of-Sample PnL Comparison — Top Strategies ($)",
+        title=chart_title,
         xaxis_title="Date (UTC)",
         yaxis_title="Net PnL Since OOS Start ($)",
         template="plotly_white",

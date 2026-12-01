@@ -391,7 +391,17 @@ def run_experiment(
             cfg.data.csv_path, genome, bt_record_cfg, test_s, test_e, cfg.data.symbol
         )
 
-        mc_trades = test_bt["trades"] if len(test_bt["trades"]) >= 10 else train_bt["trades"]
+        if cfg.reporting.show_oos:
+            mc_trades = test_bt["trades"] if len(test_bt["trades"]) >= 10 else (train_bt["trades"] + (val_bt["trades"] if val_bt else []))
+            sens_start, sens_end = test_s, test_e
+        else:
+            mc_trades = (
+                val_bt["trades"]
+                if (val_bt is not None and len(val_bt["trades"]) >= 10)
+                else (train_bt["trades"] + (val_bt["trades"] if val_bt else []))
+            )
+            sens_start, sens_end = val_range if val_range is not None else (train_s, train_e)
+
         mc_res = None
         if cfg.monte_carlo.enabled and mc_trades:
             mc_res = engine.run_monte_carlo(
@@ -408,14 +418,18 @@ def run_experiment(
                 genome,
                 bt_record_cfg,
                 cfg.sensitivity.model_dump(),
-                test_s,
-                test_e,
+                sens_start,
+                sens_end,
                 cfg.data.symbol,
             )
 
         eq_segments = _build_eq_segments(train_bt, val_bt, test_bt)
-        all_trades = train_bt["trades"] + (val_bt["trades"] if val_bt else []) + test_bt["trades"]
-        dir_stats = compute_direction_stats(all_trades, initial_capital=cfg.backtest.initial_capital)
+        research_trades = train_bt["trades"] + (val_bt["trades"] if val_bt else [])
+        all_trades = research_trades + test_bt["trades"]
+        dir_stats = compute_direction_stats(
+            all_trades if cfg.reporting.show_oos else research_trades,
+            initial_capital=cfg.backtest.initial_capital,
+        )
 
         strat_dir = run_dir / "strategies" / f"rank_{rank_idx:02d}"
         strat_exports = strat_dir / "exports"
@@ -475,13 +489,34 @@ def run_experiment(
             "contracts": cfg.backtest.contracts,
             "initial_capital": cfg.backtest.initial_capital,
             "warmup_bars": cfg.backtest.warmup_bars,
-            "metrics": test_bt["metrics"],
+            "metrics": test_bt["metrics"] if cfg.reporting.show_oos else (val_bt["metrics"] if val_bt else train_bt["metrics"]),
         }
         for fmt in cfg.export_formats:
             content, ext = export_strategy(fmt, genome, rank_export_meta)
             (strat_exports / f"{rank_strategy_name}{ext}").write_text(
                 content, encoding="utf-8"
             )
+
+        synth_summary = None
+        if synth_val_res is not None:
+            periods = synth_val_res.get("periods", {})
+            target_period = periods.get("OOS (Val)") or periods.get("IS (Train)")
+            if target_period:
+                s_data = target_period.get("synthetic") or {}
+                r_data = target_period.get("real") or {}
+                metric_key = cfg.synthetic_validation.ranking_metric
+                mean_val = float(s_data.get(f"{metric_key}_mean", 0.0))
+                std_val = float(s_data.get(f"{metric_key}_std", 0.0))
+                real_val = float(r_data.get(metric_key, 0.0))
+                zscore = (real_val - mean_val) / std_val if std_val > 1e-9 else 0.0
+                synth_summary = {
+                    "metric": metric_key,
+                    "mean": mean_val,
+                    "std": std_val,
+                    "real": real_val,
+                    "zscore": zscore,
+                    "pct_positive": float(s_data.get("pct_positive", 0.0)),
+                }
 
         top_strategies.append(
             {
@@ -495,6 +530,7 @@ def run_experiment(
                 "direction_stats": dir_stats,
                 "equity_segments": eq_segments,
                 "trades": all_trades,
+                "research_trades": research_trades,
                 "monte_carlo": mc_res,
                 "sensitivity": sens_res,
                 "synthetic_validation": synth_val_res,
@@ -508,6 +544,7 @@ def run_experiment(
                 "train_metrics": train_bt["metrics"],
                 "val_metrics": val_bt["metrics"] if val_bt else None,
                 "test_metrics": test_bt["metrics"],
+                "synthetic_summary": synth_summary,
             }
         )
 
@@ -532,6 +569,7 @@ def run_experiment(
         "total_evaluations": evo_res["total_evaluations"],
         "top_n_strategies": len(top_strategies),
         "best_island": primary.get("island_name"),
+        "show_oos": cfg.reporting.show_oos,
         "train_metrics": primary["train_metrics"],
         "val_metrics": primary["val_metrics"],
         "test_metrics": primary["test_metrics"],
@@ -550,6 +588,7 @@ def run_experiment(
         include_plotlyjs=cfg.plotly_include_js,
         hall_of_fame=hof,
         top_strategies=top_strategies,
+        show_oos=cfg.reporting.show_oos,
     )
     _ensure_run_dir(run_dir, cfg)
     (run_dir / "report.html").write_text(html_str, encoding="utf-8")
@@ -562,7 +601,7 @@ def run_experiment(
         "contracts": cfg.backtest.contracts,
         "initial_capital": cfg.backtest.initial_capital,
         "warmup_bars": cfg.backtest.warmup_bars,
-        "metrics": primary["test_metrics"],
+        "metrics": primary["test_metrics"] if cfg.reporting.show_oos else (primary["val_metrics"] or primary["train_metrics"]),
     }
     exports_dir = run_dir / "exports"
     exports_dir.mkdir(parents=True, exist_ok=True)
@@ -586,6 +625,93 @@ def run_experiment(
         },
     )
     return run_dir
+
+
+def _quantile_stats(values: list[float]) -> dict[str, float]:
+    if not values:
+        return {"mean": 0.0, "median": 0.0, "p25": 0.0, "p75": 0.0, "min": 0.0, "max": 0.0}
+    s = sorted(values)
+    n = len(s)
+
+    def _pct(q: float) -> float:
+        if n == 1:
+            return float(s[0])
+        pos = q * (n - 1)
+        lo = int(pos)
+        hi = min(lo + 1, n - 1)
+        frac = pos - lo
+        return float(s[lo] + frac * (s[hi] - s[lo]))
+
+    return {
+        "mean": float(sum(s) / n),
+        "median": _pct(0.50),
+        "p25": _pct(0.25),
+        "p75": _pct(0.75),
+        "min": float(s[0]),
+        "max": float(s[-1]),
+    }
+
+
+def aggregate_methodology_runs(run_dirs: list[Path]) -> dict[str, Any]:
+    """Aggregate blind Rank-#1 OOS outcomes across multiple independent runs.
+
+    Intentionally omits per-run / per-strategy identifiers so users can validate
+    whether their selection methodology generalizes without cherry-picking.
+    """
+    rank1_sharpes: list[float] = []
+    rank1_pfs: list[float] = []
+    rank1_nets: list[float] = []
+    rank1_dds: list[float] = []
+    rank1_trades: list[float] = []
+    sharpe_retentions: list[float] = []
+    peer_sharpes: list[float] = []
+    positive_runs = 0
+    valid_runs = 0
+
+    for rdir in run_dirs:
+        sum_path = rdir / "summary.json"
+        if not sum_path.exists():
+            continue
+        summary = json.loads(sum_path.read_text(encoding="utf-8"))
+        te = summary.get("test_metrics") or {}
+        if not te:
+            continue
+        valid_runs += 1
+        net = float(te.get("net_profit", 0.0))
+        sharpe = float(te.get("sharpe", 0.0))
+        if net > 0.0:
+            positive_runs += 1
+        rank1_nets.append(net)
+        rank1_sharpes.append(sharpe)
+        rank1_pfs.append(float(te.get("profit_factor", 0.0)))
+        rank1_dds.append(float(te.get("max_drawdown_pct", 0.0)))
+        rank1_trades.append(float(te.get("total_trades", 0)))
+
+        va = summary.get("val_metrics") or {}
+        val_sharpe = float(va.get("sharpe", 0.0))
+        if va and abs(val_sharpe) > 1e-6:
+            sharpe_retentions.append(sharpe / val_sharpe)
+
+        ss_path = rdir / "strategies_summary.json"
+        if ss_path.exists():
+            for row in json.loads(ss_path.read_text(encoding="utf-8")):
+                if int(row.get("rank", 0)) > 1:
+                    pte = row.get("test_metrics") or {}
+                    if pte:
+                        peer_sharpes.append(float(pte.get("sharpe", 0.0)))
+
+    return {
+        "runs_evaluated": valid_runs,
+        "positive_oos_runs": positive_runs,
+        "positive_oos_rate": (positive_runs / valid_runs) if valid_runs else 0.0,
+        "oos_net_profit": _quantile_stats(rank1_nets),
+        "oos_sharpe": _quantile_stats(rank1_sharpes),
+        "oos_profit_factor": _quantile_stats(rank1_pfs),
+        "oos_max_drawdown_pct": _quantile_stats(rank1_dds),
+        "oos_total_trades": _quantile_stats(rank1_trades),
+        "val_to_oos_sharpe_retention": _quantile_stats(sharpe_retentions) if sharpe_retentions else None,
+        "lower_ranks_oos_sharpe": _quantile_stats(peer_sharpes) if peer_sharpes else None,
+    }
 
 
 def run_walk_forward_experiment(

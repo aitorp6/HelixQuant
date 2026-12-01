@@ -526,6 +526,12 @@ def _merge_island_grammar(base_grammar: dict[str, Any], override: dict[str, Any]
     return GrammarModel(**merged)
 
 
+class ReportingModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    show_oos: bool = False
+
+
 class RunConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -542,6 +548,7 @@ class RunConfig(BaseModel):
     monte_carlo: MonteCarloModel = Field(default_factory=MonteCarloModel)
     sensitivity: SensitivityModel = Field(default_factory=SensitivityModel)
     synthetic_validation: SyntheticValidationModel = Field(default_factory=SyntheticValidationModel)
+    reporting: ReportingModel = Field(default_factory=ReportingModel)
     top_n_strategies: int = Field(default=5, ge=1, le=50)
     top_n_dedup_rules: bool = True
     top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)

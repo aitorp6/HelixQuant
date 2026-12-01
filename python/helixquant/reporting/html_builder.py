@@ -169,7 +169,11 @@ def _hof_table_html(candidates: list[dict[str, Any]] | None) -> str:
     """
 
 
-def _top_strategies_table_html(top_strategies: list[dict[str, Any]]) -> str:
+def _top_strategies_table_html(
+    top_strategies: list[dict[str, Any]],
+    show_oos: bool = False,
+) -> str:
+    has_synth = any(s.get("synthetic_validation") for s in top_strategies)
     rows = []
     for s in top_strategies:
         rank = s["rank"]
@@ -177,36 +181,88 @@ def _top_strategies_table_html(top_strategies: list[dict[str, Any]]) -> str:
         tr = s.get("train_metrics") or {}
         va = s.get("val_metrics") or {}
         te = s.get("test_metrics") or {}
+        focus = te if show_oos else (va if va else tr)
         val_cell = f"${va.get('net_profit', 0):,.2f}" if va else "-"
+
+        synth_cols = ""
+        if has_synth and not show_oos:
+            sv = s.get("synthetic_validation") or {}
+            periods = sv.get("periods") or {}
+            p = periods.get("OOS (Val)") or periods.get("IS (Train)") or {}
+            sd = p.get("synthetic") or {}
+            rd = p.get("real") or {}
+            if sd:
+                # Default to sharpe_mean if present
+                s_mean = float(sd.get("sharpe_mean", 0.0))
+                s_std = float(sd.get("sharpe_std", 0.0))
+                r_val = float(rd.get("sharpe", 0.0))
+                z = (r_val - s_mean) / s_std if s_std > 1e-9 else 0.0
+                pct_pos = float(sd.get("pct_positive", 0.0)) * 100.0
+                synth_cols = (
+                    f"<td class='num'>{s_mean:.2f}</td>"
+                    f"<td class='num'>{z:+.2f}</td>"
+                    f"<td class='num'>{pct_pos:.0f}%</td>"
+                )
+            else:
+                synth_cols = "<td class='num'>-</td><td class='num'>-</td><td class='num'>-</td>"
+
+        if show_oos:
+            extra_cols = f"<td class='num'>{val_cell}</td>"
+        else:
+            extra_cols = ""
+
         rows.append(
             f"<tr>"
             f"<td><b>#{rank}</b></td>"
             f"<td><code>{html.escape(str(isl))}</code></td>"
             f"<td class='num'>{s.get('fitness', 0):.3f}</td>"
             f"<td class='num'>${tr.get('net_profit', 0):,.2f}</td>"
-            f"<td class='num'>{val_cell}</td>"
-            f"<td class='num'><b>${te.get('net_profit', 0):,.2f}</b></td>"
-            f"<td class='num'>{te.get('sharpe', 0):.2f}</td>"
-            f"<td class='num'>{te.get('calmar', 0):.2f}</td>"
-            f"<td class='num'>{te.get('profit_factor', 0):.2f}</td>"
-            f"<td class='num'>{te.get('max_drawdown_pct', 0):.2f}%</td>"
-            f"<td class='num'>{te.get('win_rate', 0)*100:.1f}%</td>"
-            f"<td class='num'>{te.get('total_trades', 0)} ({te.get('long_trades', 0)}L/{te.get('short_trades', 0)}S)</td>"
+            f"{extra_cols}"
+            f"<td class='num'><b>${focus.get('net_profit', 0):,.2f}</b></td>"
+            f"<td class='num'>{focus.get('sharpe', 0):.2f}</td>"
+            f"<td class='num'>{focus.get('calmar', 0):.2f}</td>"
+            f"<td class='num'>{focus.get('profit_factor', 0):.2f}</td>"
+            f"<td class='num'>{focus.get('max_drawdown_pct', 0):.2f}%</td>"
+            f"<td class='num'>{focus.get('win_rate', 0)*100:.1f}%</td>"
+            f"<td class='num'>{focus.get('total_trades', 0)} ({focus.get('long_trades', 0)}L/{focus.get('short_trades', 0)}S)</td>"
+            f"{synth_cols}"
             f"<td><button class='open-btn' onclick=\"openTab('tab-strat-{rank}')\">Open #{rank}</button></td>"
             f"</tr>"
         )
+
+    if show_oos:
+        headers = (
+            "<th>Rank</th><th>Island</th><th class='num'>Train Fit</th>"
+            "<th class='num'>Train Net</th><th class='num'>Val Net</th>"
+            "<th class='num'>Test Net (OOS)</th><th class='num'>Test Sharpe</th>"
+            "<th class='num'>Test Calmar</th><th class='num'>Test PF</th>"
+            "<th class='num'>Test DD%</th><th class='num'>Test WR</th>"
+            "<th class='num'>Test Trades (L/S)</th><th>Details</th>"
+        )
+    else:
+        has_val = any(s.get("val_metrics") for s in top_strategies)
+        scope = "Val" if has_val else "Train"
+        synth_hdrs = (
+            "<th class='num'>Synth Sharpe</th><th class='num'>Synth Z</th><th class='num'>Synth %+</th>"
+            if has_synth
+            else ""
+        )
+        headers = (
+            f"<th>Rank</th><th>Island</th><th class='num'>Train Fit</th>"
+            f"<th class='num'>Train Net</th>"
+            f"<th class='num'>{scope} Net</th><th class='num'>{scope} Sharpe</th>"
+            f"<th class='num'>{scope} Calmar</th><th class='num'>{scope} PF</th>"
+            f"<th class='num'>{scope} DD%</th><th class='num'>{scope} WR</th>"
+            f"<th class='num'>{scope} Trades (L/S)</th>{synth_hdrs}<th>Details</th>"
+        )
+
     return f"""
     <div class="panel">
       <h2>Top {len(top_strategies)} Saved Strategies Comparison</h2>
       <div class="table-wrap">
         <table>
           <thead>
-            <tr>
-              <th>Rank</th><th>Island</th><th class="num">Train Fit</th>
-              <th class="num">Train Net</th><th class="num">Val Net</th><th class="num">Test Net (OOS)</th>
-              <th class="num">Test Sharpe</th><th class="num">Test Calmar</th><th class="num">Test PF</th>
-              <th class="num">Test DD%</th><th class="num">Test WR</th><th class="num">Test Trades (L/S)</th><th>Details</th>
-            </tr>
+            <tr>{headers}</tr>
           </thead>
           <tbody>{"".join(rows)}</tbody>
         </table>
@@ -386,6 +442,28 @@ def _render_strategy_section_html(
     return metrics_panel + dir_table_html + rules_html + synth_table_html + charts_html + extreme_html
 
 
+def _filter_synthetic_for_report(
+    synth_val: dict[str, Any] | None,
+    show_oos: bool,
+) -> dict[str, Any] | None:
+    if synth_val is None or show_oos:
+        return synth_val
+    periods = synth_val.get("periods") or {}
+    filtered = {k: v for k, v in periods.items() if k != "Test"}
+    if not filtered:
+        return None
+    return {**synth_val, "periods": filtered}
+
+
+def _filter_segments_for_report(
+    equity_segments: list[tuple[str, list[dict[str, Any]], str]] | None,
+    show_oos: bool,
+) -> list[tuple[str, list[dict[str, Any]], str]] | None:
+    if not equity_segments or show_oos:
+        return equity_segments
+    return [seg for seg in equity_segments if "Test" not in seg[0]]
+
+
 def build_html_report(
     summary: dict[str, Any],
     best_genome: dict[str, Any],
@@ -398,7 +476,9 @@ def build_html_report(
     include_plotlyjs: bool | str = True,
     hall_of_fame: list[dict[str, Any]] | None = None,
     top_strategies: list[dict[str, Any]] | None = None,
+    show_oos: bool | None = None,
 ) -> str:
+    resolved_show_oos = bool(summary.get("show_oos", False)) if show_oos is None else bool(show_oos)
     plotly_state = {"emitted": False}
     initial_capital = float(summary.get("initial_capital", 25_000.0))
 
@@ -418,12 +498,12 @@ def build_html_report(
             global_figs.append(gi_fig)
 
     if top_strategies:
-        comp_fig = build_top_strategies_comparison_chart(top_strategies)
+        comp_fig = build_top_strategies_comparison_chart(top_strategies, show_oos=resolved_show_oos)
         if comp_fig is not None:
             global_figs.append(comp_fig)
 
         overview_html = (
-            _top_strategies_table_html(top_strategies)
+            _top_strategies_table_html(top_strategies, show_oos=resolved_show_oos)
             + _render_figs_html(global_figs, include_plotlyjs, plotly_state)
             + _hof_table_html(hall_of_fame or pareto)
         )
@@ -441,23 +521,26 @@ def build_html_report(
             tab_buttons.append(
                 f'<button class="tab-btn" data-tab="{tab_id}" onclick="openTab(\'{tab_id}\')">{btn_label}</button>'
             )
+            splits_list: list[tuple[str, dict[str, Any] | None]] = [
+                ("In-Sample (Train)", s.get("train_metrics")),
+                ("Validation (Val)", s.get("val_metrics")),
+            ]
+            if resolved_show_oos:
+                splits_list.append(("Out-of-Sample (Test)", s.get("test_metrics")))
+            strat_trades = s.get("trades") if resolved_show_oos else s.get("research_trades", s.get("trades"))
             strat_body = _render_strategy_section_html(
                 genome=s["genome"],
-                splits_metrics=[
-                    ("In-Sample (Train)", s.get("train_metrics")),
-                    ("Validation (Val)", s.get("val_metrics")),
-                    ("Out-of-Sample (Test)", s.get("test_metrics")),
-                ],
+                splits_metrics=splits_list,
                 initial_capital=initial_capital,
-                equity_segments=s.get("equity_segments"),
-                trades=s.get("trades"),
+                equity_segments=_filter_segments_for_report(s.get("equity_segments"), resolved_show_oos),
+                trades=strat_trades,
                 monte_carlo=s.get("monte_carlo"),
                 sensitivity=s.get("sensitivity"),
                 include_plotlyjs=include_plotlyjs,
                 plotly_state=plotly_state,
                 title_prefix=f"Strategy #{rank}",
                 island_name=isl,
-                synthetic_validation=s.get("synthetic_validation"),
+                synthetic_validation=_filter_synthetic_for_report(s.get("synthetic_validation"), resolved_show_oos),
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
 
@@ -485,16 +568,18 @@ def build_html_report(
         """
     else:
         global_html = _render_figs_html(global_figs, include_plotlyjs, plotly_state)
+        single_splits: list[tuple[str, dict[str, Any] | None]] = [
+            ("In-Sample (Train)", summary.get("train_metrics")),
+            ("Validation (Val)", summary.get("val_metrics")),
+        ]
+        if resolved_show_oos:
+            single_splits.append(("Out-of-Sample (Test)", summary.get("test_metrics")))
+        single_splits.append(("Walk-Forward Aggregated OOS", summary.get("wf_oos_metrics")))
         strat_html = _render_strategy_section_html(
             genome=best_genome,
-            splits_metrics=[
-                ("In-Sample (Train)", summary.get("train_metrics")),
-                ("Validation (Val)", summary.get("val_metrics")),
-                ("Out-of-Sample (Test)", summary.get("test_metrics")),
-                ("Walk-Forward Aggregated OOS", summary.get("wf_oos_metrics")),
-            ],
+            splits_metrics=single_splits,
             initial_capital=initial_capital,
-            equity_segments=equity_segments,
+            equity_segments=_filter_segments_for_report(equity_segments, resolved_show_oos),
             trades=trades,
             monte_carlo=monte_carlo,
             sensitivity=sensitivity,
@@ -505,6 +590,18 @@ def build_html_report(
         )
         body_content = strat_html + global_html + _hof_table_html(hall_of_fame or pareto)
         tabs_script = ""
+
+    if resolved_show_oos:
+        lockbox_banner = (
+            '<div class="banner banner-oos">🔓 <b>Out-of-Sample (Test) Revealed:</b> '
+            'Test metrics, equity curves, and trades are visible in this report.</div>'
+        )
+    else:
+        lockbox_banner = (
+            '<div class="banner banner-lockbox">🔒 <b>OOS Lockbox Mode:</b> '
+            'Test (Out-of-Sample) metrics, equity, and trades are hidden to prevent selection bias. '
+            'Use <code>helixquant report &lt;run_dir&gt; --reveal-oos</code> only after finalizing your selection.</div>'
+        )
 
     title = html.escape(str(summary.get("experiment_name", "HelixQuant Report")))
     return f"""<!DOCTYPE html>
@@ -541,10 +638,14 @@ def build_html_report(
   .badge {{ display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; }}
   .badge-long {{ background: #dcfce7; color: #166534; }}
   .badge-short {{ background: #fee2e2; color: #991b1b; }}
+  .banner {{ padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; border: 1px solid transparent; }}
+  .banner-lockbox {{ background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }}
+  .banner-oos {{ background: #fef3c7; border-color: #fde68a; color: #92400e; }}
 </style>
 </head>
 <body>
   <h1>{title}</h1>
+  {lockbox_banner}
   {body_content}
   {tabs_script}
 </body>

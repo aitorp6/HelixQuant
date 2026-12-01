@@ -110,6 +110,9 @@ sensitivity:
   enabled: true
   perturbation_pcts: [-0.2, -0.1, 0.1, 0.2]
 
+reporting:
+  show_oos: false        # OOS Lockbox Mode: hide Test metrics/equity/trades by default
+
 export_formats: ["json", "readable", "python", "ninjascript"]
 plotly_include_js: true
 ```

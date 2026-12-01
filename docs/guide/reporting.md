@@ -24,6 +24,8 @@ Each run creates an isolated timestamped directory under `runs/<YYYYMMDD_HHMMSS>
 
 ## Interactive HTML Report (`report.html`)
 
+By default, HelixQuant operates in **OOS Lockbox Mode** (`reporting.show_oos: false`), so `report.html` shows only **Train (IS)**, **Validation (Val)**, and **Synthetic** results to prevent selection bias. See [Research Methodology & OOS Lockbox](methodology.md) for the full workflow and how to unlock Test with `--reveal-oos`.
+
 Built modularly by `python/helixquant/reporting/stats.py`, `charts.py`, and `html_builder.py`:
 
 1. **Performance Summary Cards:** Extended KPIs (Net Profit, Sharpe, Sortino, Calmar, Profit Factor, Max DD %, Trades, Win Rate, Expectancy, Payoff Ratio, SQN, Equity $R^2$, Ulcer Index, Avg Bars, and Long/Short summaries) across Train, Validation, Test, or Walk-Forward OOS.

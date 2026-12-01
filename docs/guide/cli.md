@@ -131,6 +131,26 @@ Regenerates `report.html` from a run directory's saved `report_payload.json` wit
 
 ```bash
 helixquant report RUN_DIR
+
+# Reveal Out-of-Sample (Test) metrics, equity, and trades once selection is finalized
+helixquant report RUN_DIR --reveal-oos
+
+# Re-lock OOS visibility
+helixquant report RUN_DIR --hide-oos
+```
+
+---
+
+## `helixquant verify-methodology`
+
+Aggregates **blind Rank #1 Out-of-Sample outcomes** across multiple independent random seeds without revealing individual strategies or run names (see [Research Methodology & OOS Lockbox](methodology.md)):
+
+```bash
+# Run 10 independent random-seed experiments and print the aggregate OOS verdict
+helixquant verify-methodology --config configs/mnq_15m_intraday.yaml --seeds 10 -o verdict.json
+
+# Or aggregate existing run directories
+helixquant verify-methodology runs/mnq_exp_*
 ```
 
 ---
