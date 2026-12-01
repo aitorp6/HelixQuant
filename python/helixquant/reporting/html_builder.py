@@ -348,6 +348,10 @@ def _synthetic_validation_table_html(synth_val: dict[str, Any] | None) -> str:
         syn = entry.get("synthetic") or {}
         sn = syn.get("net_profit") or {}
         ss = syn.get("sharpe") or {}
+        spf = syn.get("profit_factor") or {}
+        sdd = syn.get("max_drawdown_pct") or {}
+        scal = syn.get("calmar") or {}
+        strd = syn.get("total_trades") or {}
         rows_html.append(
             "<tr>"
             f"<td><b>{html.escape(label)}</b></td>"
@@ -356,17 +360,30 @@ def _synthetic_validation_table_html(synth_val: dict[str, Any] | None) -> str:
             f"<td class='num'>${float(sn.get('p25', 0.0)):,.0f} .. ${float(sn.get('p75', 0.0)):,.0f}</td>"
             f"<td class='num'>{float(real.get('sharpe', 0.0)):.2f}</td>"
             f"<td class='num'>{float(ss.get('mean', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(real.get('profit_factor', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(spf.get('mean', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(real.get('max_drawdown_pct', 0.0)):.2f}%</td>"
+            f"<td class='num'>{float(sdd.get('mean', 0.0)):.2f}%</td>"
+            f"<td class='num'>{float(real.get('calmar', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(scal.get('mean', 0.0)):.2f}</td>"
+            f"<td class='num'>{int(real.get('total_trades', 0))}</td>"
+            f"<td class='num'>{float(strd.get('mean', 0.0)):.0f}</td>"
             f"<td class='num'>{float(syn.get('profitable_pct', 0.0)):.1f}%</td>"
             "</tr>"
         )
     return (
         "<div class='panel'>"
         "<h3>Synthetic Curves Multi-Period Summary (Real vs. Synthetic Bank)</h3>"
-        "<table><thead><tr>"
-        "<th>Period</th><th class='num'>Real Net $</th><th class='num'>Synth Mean $</th><th class='num'>Synth P25..P75 $</th>"
-        "<th class='num'>Real Sharpe</th><th class='num'>Synth Mean Sharpe</th><th class='num'>Synth Profitable %</th>"
+        "<div class='table-wrap'><table><thead><tr>"
+        "<th>Period</th><th class='num'>Real Net $</th><th class='num'>Synth Net $</th><th class='num'>Synth P25..P75 $</th>"
+        "<th class='num'>Real Sharpe</th><th class='num'>Synth Sharpe</th>"
+        "<th class='num'>Real PF</th><th class='num'>Synth PF</th>"
+        "<th class='num'>Real DD%</th><th class='num'>Synth DD%</th>"
+        "<th class='num'>Real Calmar</th><th class='num'>Synth Calmar</th>"
+        "<th class='num'>Real Trades</th><th class='num'>Synth Trades</th>"
+        "<th class='num'>Synth Prof %</th>"
         "</tr></thead>"
-        f"<tbody>{''.join(rows_html)}</tbody></table></div>"
+        f"<tbody>{''.join(rows_html)}</tbody></table></div></div>"
     )
 
 

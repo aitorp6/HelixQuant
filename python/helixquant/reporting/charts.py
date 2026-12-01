@@ -726,8 +726,9 @@ def build_synthetic_validation_chart(synth_val: dict[str, Any]) -> go.Figure | N
         col=2,
     )
 
+    period_tag = "IS / Val / Test" if "Test" in periods else "IS / Val"
     fig.update_layout(
-        title=dict(text="Multi-Period Synthetic Validation (IS / Val / Test)", x=0.01, y=0.96),
+        title=dict(text=f"Multi-Period Synthetic Validation ({period_tag})", x=0.01, y=0.96),
         template="plotly_white",
         height=420,
         margin=dict(t=100, b=50),
