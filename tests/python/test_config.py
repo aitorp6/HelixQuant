@@ -190,21 +190,22 @@ def test_synthetic_validation_config_options():
             synthetic=sf,
         ),
         strict_discard=True,
-        retry_until_top_n=True,
-        max_seed_retries=3,
     )
-    assert val_cfg.retry_until_top_n is True
-    assert val_cfg.max_seed_retries == 3
+    assert val_cfg.strict_discard is True
 
     is_cfg = InSampleModel(
         pct=0.6,
         strict_discard=True,
-        retry_until_top_n=True,
-        max_seed_retries=5,
     )
     assert is_cfg.strict_discard is True
-    assert is_cfg.retry_until_top_n is True
-    assert is_cfg.max_seed_retries == 5
+
+    rc_retry = RunConfig(
+        data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"),
+        retry_until_top_n=True,
+        max_seed_retries=25,
+    )
+    assert rc_retry.retry_until_top_n is True
+    assert rc_retry.max_seed_retries == 25
 
     with pytest.raises(ValueError, match="synthetic_bank_path"):
         RunConfig(

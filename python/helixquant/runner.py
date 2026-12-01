@@ -380,16 +380,12 @@ def run_experiment(
         cfg.in_sample.strict_discard
         or (val_range is not None and cfg.validation.strict_discard)
     )
-    effective_retry = bool(
-        cfg.in_sample.retry_until_top_n
-        or (val_range is not None and cfg.validation.retry_until_top_n)
+    can_retry = bool(
+        cfg.retry_until_top_n
+        and has_filters
+        and cfg.max_seed_retries > 0
     )
-    effective_max_retries = max(
-        cfg.in_sample.max_seed_retries if cfg.in_sample.retry_until_top_n else 0,
-        cfg.validation.max_seed_retries if (val_range is not None and cfg.validation.retry_until_top_n) else 0,
-    )
-    can_retry = bool(effective_retry and has_filters and effective_max_retries > 0)
-    max_attempts = (1 + effective_max_retries) if can_retry else 1
+    max_attempts = (1 + cfg.max_seed_retries) if can_retry else 1
 
     passing_pool: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
     best_fallback: tuple[int, float, float, dict[str, Any], dict[str, Any] | None] | None = None
@@ -412,7 +408,7 @@ def run_experiment(
             attempt_cfg = cfg.model_copy(deep=True)
             attempt_cfg.evolution.seed = attempt_seed
             if on_retry is not None:
-                on_retry(attempt, effective_max_retries, len(top_candidates), cfg.top_n_strategies, attempt_seed)
+                on_retry(attempt, cfg.max_seed_retries, len(top_candidates), cfg.top_n_strategies, attempt_seed)
 
         seeds_tried.append(attempt_seed)
         evo_res = engine.run_evolution(

@@ -469,8 +469,6 @@ class InSampleModel(BaseModel):
     fitness: FitnessModel = Field(default_factory=FitnessModel)
     filters: InSampleFiltersModel = Field(default_factory=InSampleFiltersModel)
     strict_discard: bool = False
-    retry_until_top_n: bool = False
-    max_seed_retries: int = Field(default=5, ge=0, le=1000)
 
     @model_validator(mode="after")
     def _validate_is(self) -> "InSampleModel":
@@ -513,8 +511,6 @@ class ValidationModel(BaseModel):
     pct: float = 0.20
     filters: ValidationFiltersModel = Field(default_factory=ValidationFiltersModel)
     strict_discard: bool = False
-    retry_until_top_n: bool = False
-    max_seed_retries: int = Field(default=5, ge=0, le=1000)
 
     @model_validator(mode="after")
     def _validate_val(self) -> "ValidationModel":
@@ -614,6 +610,8 @@ class RunConfig(BaseModel):
     top_n_strategies: int = Field(default=5, ge=1, le=50)
     top_n_dedup_rules: bool = True
     top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)
+    retry_until_top_n: bool = False
+    max_seed_retries: int = Field(default=5, ge=0, le=1000)
     export_formats: list[str] = Field(
         default_factory=lambda: ["json", "readable", "python", "ninjascript"]
     )

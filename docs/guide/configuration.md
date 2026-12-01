@@ -80,8 +80,6 @@ validation:
     synthetic:
       enabled: false
   strict_discard: false
-  retry_until_top_n: false
-  max_seed_retries: 5
 
 test:
   enabled: false              # false = Test split is never evaluated or touched
@@ -160,6 +158,8 @@ plotly_include_js: true
 | `top_n_strategies` | `int` (`5`) | Number of top strategies (`1..50`) persisted under `strategies/rank_XX/` and rendered as individual tabs in `report.html` |
 | `top_n_dedup_rules` | `bool` (`true`) | Prioritize at most one strategy per unique AST `rule_hash` (ignoring SL/TP tweaks) when selecting Top-N |
 | `top_n_max_correlation` | `float \| null` (`0.85`) | Maximum Pearson correlation of daily PnL allowed between selected Top-N strategies (`0.0..1.0`, or `null` to disable) |
+| `retry_until_top_n` | `bool` (`false`) | Re-run evolution with fresh random seeds, accumulating passing strategies until `top_n_strategies` is filled |
+| `max_seed_retries` | `int` (`5`, `0..1000`) | Maximum extra random-seed runs when `retry_until_top_n` is `true` |
 | `export_formats` | `list[str]` | Formats exported automatically (`json`, `yaml`, `readable`, `python`, `ninjascript`) |
 | `plotly_include_js` | `bool \| str` (`true`) | `true` embeds Plotly.js for offline HTML; `"cdn"` produces smaller HTML files |
 
@@ -200,8 +200,8 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 
 ### `in_sample`, `validation`, `test`
 
-- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, and optional `synthetic` center filter), plus optional `strict_discard`, `retry_until_top_n`, and `max_seed_retries`.
-- **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, and/or `synthetic`), plus `strict_discard`, `retry_until_top_n`, and `max_seed_retries`.
+- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, and optional `synthetic` center filter), plus optional `strict_discard`.
+- **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, and/or `synthetic`), plus `strict_discard`.
 - **`test`:** `enabled` (`false` by default = Test split is never evaluated or touched) and `show_in_report` (`false` = OOS Lockbox Mode when `test.enabled: true`).
 
 See [Metrics Reference](../reference/metrics.md), [Backtesting & Validation](validation.md), and [Research Methodology & OOS Lockbox](methodology.md).

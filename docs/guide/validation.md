@@ -114,6 +114,9 @@ data:
   csv_path: data/MNQ_15min_2024_2026_sample.csv
   synthetic_bank_path: data/local/synthetic/mnq_15m_50.hqsynth
 
+retry_until_top_n: false      # If true, re-run evolution with new random seeds until top_n_strategies are filled
+max_seed_retries: 5           # Maximum extra random-seed runs when retry_until_top_n is true
+
 in_sample:
   pct: 0.60
   filters:
@@ -129,8 +132,6 @@ in_sample:
       min_pf_quantile: null     # Optional: null | mean | median | p25 | p10
       min_pf: 1.0
   strict_discard: false         # Also supported directly on in_sample
-  retry_until_top_n: false
-  max_seed_retries: 5
 
 validation:
   enabled: true
@@ -152,8 +153,6 @@ validation:
       min_pf_quantile: null     # Optional: null | mean | median | p25 | p10
       min_pf: 1.0
   strict_discard: false         # If true, discard non-passing HoF candidates even if < top_n_strategies remain
-  retry_until_top_n: false      # If true, re-run evolution with new random seeds until top_n_strategies are filled
-  max_seed_retries: 5           # Maximum extra random-seed runs when retry_until_top_n is true
 
 test:
   enabled: false                # false = Test is never evaluated or touched
