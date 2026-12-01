@@ -42,6 +42,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Live Evolution Monitor:** Real-time streaming convergence charts (global fitness, per-island fitness, Fresh Blood events, AST node count) with progress metrics and graceful stop/cancel control.
 - [ ] **Run & Strategy Explorer:** Filterable dashboard across all historical `runs/` and `strategies/rank_XX/` with side-by-side Plotly curves, Long/Short comparisons, readable AST rules, and one-click code exports (`.cs`, `.py`, `.md`, `.json`).
 - [ ] **Interactive Portfolio Simulator:** Select Top-N strategies across multiple runs/instruments, adjust contract weights, and inspect live correlation heatmaps and combined equity/drawdown curves.
+- [ ] **Standalone Synthetic Market Data Studio (Streamlit):** Independent Streamlit app (decoupled from the main HelixQuant evolution framework) to upload/select OHLCV CSVs, configure synthetic generation parameters (`count`, `keep`, `mode`, `tick_size`, thresholds), generate `.hqsynth`/CSV synthetic curves, and interactively visualize real vs. synthetic price paths, return distributions, and KS/ACF diagnostics.
 
 ---
 
