@@ -307,8 +307,8 @@ def _synthetic_validation_table_html(synth_val: dict[str, Any] | None) -> str:
         "<div class='panel'>"
         "<h3>Synthetic Curves Multi-Period Summary (Real vs. Synthetic Bank)</h3>"
         "<table><thead><tr>"
-        "<th>Period</th><th>Real Net $</th><th>Synth Mean $</th><th>Synth P25..P75 $</th>"
-        "<th>Real Sharpe</th><th>Synth Mean Sharpe</th><th>Synth Profitable %</th>"
+        "<th>Period</th><th class='num'>Real Net $</th><th class='num'>Synth Mean $</th><th class='num'>Synth P25..P75 $</th>"
+        "<th class='num'>Real Sharpe</th><th class='num'>Synth Mean Sharpe</th><th class='num'>Synth Profitable %</th>"
         "</tr></thead>"
         f"<tbody>{''.join(rows_html)}</tbody></table></div>"
     )
