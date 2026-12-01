@@ -440,6 +440,9 @@ class SyntheticValidationModel(BaseModel):
     ranking_mode: Literal["zscore", "iqr", "gaussian", "blend"] = "zscore"
     ranking_metric: Literal["sharpe", "net_profit", "calmar", "profit_factor"] = "sharpe"
     max_zscore: float = 1.0
+    max_zscore_is: float | None = None
+    require_is_center: bool = False
+    strict_discard: bool = False
     min_val_trades: int = 5
 
     @model_validator(mode="after")
@@ -448,6 +451,10 @@ class SyntheticValidationModel(BaseModel):
             raise ValueError("synthetic_validation.enabled is true but bank_path is not set")
         if self.max_zscore <= 0.0:
             raise ValueError(f"synthetic_validation.max_zscore must be > 0, got {self.max_zscore}")
+        if self.max_zscore_is is not None and self.max_zscore_is <= 0.0:
+            raise ValueError(
+                f"synthetic_validation.max_zscore_is must be > 0, got {self.max_zscore_is}"
+            )
         if self.min_val_trades < 0:
             raise ValueError(
                 f"synthetic_validation.min_val_trades must be >= 0, got {self.min_val_trades}"

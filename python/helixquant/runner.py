@@ -247,27 +247,41 @@ def run_experiment(
         else None
     )
     hof_synth_results: list[dict[str, Any]] | None = None
-    if synth_bank_path and cfg.synthetic_validation.rank_hof_by_synthetic and hof:
+    hof_is_synth_results: list[dict[str, Any]] | None = None
+    sv_cfg = cfg.synthetic_validation
+    if synth_bank_path and sv_cfg.rank_hof_by_synthetic and hof:
+        fast_eval_bt = {**bt_record_cfg, "record_trades": False, "record_equity": False}
         s_start, s_end = val_range if val_range is not None else (train_s, train_e)
         hof_synth_results = engine.evaluate_batch_on_synthetic_bank(
             synth_bank_path,
             [c["genome"] for c in hof],
-            {**bt_record_cfg, "record_trades": False, "record_equity": False},
+            fast_eval_bt,
             s_start,
             s_end,
         )
+        if val_range is not None and sv_cfg.require_is_center:
+            hof_is_synth_results = engine.evaluate_batch_on_synthetic_bank(
+                synth_bank_path,
+                [c["genome"] for c in hof],
+                fast_eval_bt,
+                train_s,
+                train_e,
+            )
 
     scored_candidates: list[tuple[float, dict[str, Any], dict[str, Any] | None]] = []
     ranked_rows: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
-    sv_cfg = cfg.synthetic_validation
+    required_tier = 2
     if val_range is not None and hof:
         vs, ve = val_range
+        is_zmax = sv_cfg.max_zscore_is if sv_cfg.max_zscore_is is not None else sv_cfg.max_zscore
+        if hof_is_synth_results is not None:
+            required_tier = 3
         for idx_c, cand in enumerate(hof):
             v_res = engine.run_backtest(
                 cfg.data.csv_path, cand["genome"], bt_record_cfg, vs, ve, cfg.data.symbol
             )
             if hof_synth_results is not None:
-                tier, sc = score_synthetic_candidate(
+                val_tier, val_sc = score_synthetic_candidate(
                     v_res["metrics"],
                     hof_synth_results[idx_c],
                     mode=sv_cfg.ranking_mode,
@@ -275,12 +289,30 @@ def run_experiment(
                     max_zscore=sv_cfg.max_zscore,
                     min_trades=sv_cfg.min_val_trades,
                 )
+                if hof_is_synth_results is not None:
+                    is_tier, is_sc = score_synthetic_candidate(
+                        cand.get("metrics") or {},
+                        hof_is_synth_results[idx_c],
+                        mode=sv_cfg.ranking_mode,
+                        metric=sv_cfg.ranking_metric,
+                        max_zscore=is_zmax,
+                        min_trades=sv_cfg.min_val_trades,
+                    )
+                    if val_tier == 2 and is_tier == 2:
+                        tier, sc = 3, val_sc
+                    elif val_tier == 2:
+                        tier, sc = 2, val_sc
+                    elif val_tier == 1 and is_tier >= 1:
+                        tier, sc = 1, val_sc
+                    else:
+                        tier, sc = 0, min(val_sc, is_sc)
+                else:
+                    tier, sc = val_tier, val_sc
             else:
                 tier = 2 if v_res["metrics"]["total_trades"] >= 5 else 0
                 sc = v_res["metrics"]["sharpe"] if tier > 0 else -999.0
             ranked_rows.append((tier, sc, float(cand.get("fitness", 0.0)), cand, v_res))
         ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
-        scored_candidates = [(r[1], r[3], r[4]) for r in ranked_rows]
     else:
         for idx_c, cand in enumerate(hof):
             corr_bt = None
@@ -307,7 +339,12 @@ def run_experiment(
             ranked_rows.append((tier, sc, float(cand.get("fitness", 0.0)), cand, corr_bt))
         if hof_synth_results is not None:
             ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
-        scored_candidates = [(r[1], r[3], r[4]) for r in ranked_rows]
+
+    if hof_synth_results is not None and sv_cfg.strict_discard and ranked_rows:
+        passing = [r for r in ranked_rows if r[0] >= required_tier]
+        ranked_rows = passing if passing else [ranked_rows[0]]
+
+    scored_candidates = [(r[1], r[3], r[4]) for r in ranked_rows]
 
     top_candidates = select_diverse_top_candidates(
         scored_candidates,

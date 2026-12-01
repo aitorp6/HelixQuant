@@ -150,16 +150,24 @@ def test_synthetic_validation_config_options():
         ranking_mode="zscore",
         ranking_metric="calmar",
         max_zscore=1.25,
+        max_zscore_is=1.75,
+        require_is_center=True,
+        strict_discard=True,
         min_val_trades=10,
     )
     assert sv.ranking_mode == "zscore"
     assert sv.ranking_metric == "calmar"
     assert sv.max_zscore == 1.25
+    assert sv.max_zscore_is == 1.75
+    assert sv.require_is_center is True
+    assert sv.strict_discard is True
 
     with pytest.raises(ValueError, match="bank_path"):
         SyntheticValidationModel(enabled=True)
     with pytest.raises(ValueError, match="max_zscore"):
         SyntheticValidationModel(max_zscore=0.0)
+    with pytest.raises(ValueError, match="max_zscore_is"):
+        SyntheticValidationModel(max_zscore_is=-0.5)
 
 
 def test_random_seed_parsing_and_resolution():

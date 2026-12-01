@@ -114,7 +114,10 @@ synthetic_validation:
   rank_hof_by_synthetic: true
   ranking_mode: zscore          # zscore | iqr | gaussian | blend
   ranking_metric: sharpe        # sharpe | net_profit | calmar | profit_factor
-  max_zscore: 1.0               # Used when ranking_mode == "zscore"
+  max_zscore: 1.0               # Used when ranking_mode == "zscore" (Validation)
+  require_is_center: false      # If true, also require IS (Train) to pass the same synthetic center gate
+  max_zscore_is: 1.5            # Optional wider z-score margin for IS (defaults to max_zscore)
+  strict_discard: false         # If true, discard non-passing HoF candidates even if < top_n_strategies remain
   min_val_trades: 5             # Minimum Validation trades required
 ```
 
