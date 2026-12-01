@@ -1,4 +1,4 @@
-# HelixQuant
+# HelixQuant 🧬
 
 **HelixQuant** is an extensible, high-performance **genetic trading strategy generator** combining a compiled **Rust** compute core (`genetic_core` + `genetic_py`) with a **Python** configuration, orchestration, reporting, and code-export layer (`helixquant`).
 
