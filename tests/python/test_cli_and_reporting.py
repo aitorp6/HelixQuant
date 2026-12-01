@@ -871,6 +871,35 @@ def test_synthetic_ranking_modes_zscore_iqr_gaussian_blend():
     assert score_synthetic_candidate(real_a, synth_a, mode="zscore", metric="profit_factor")[0] == 2
     assert score_synthetic_candidate(real_b, synth_b, mode="zscore", metric="profit_factor")[0] == 0
 
+    # min_pf_quantile gate: p25 <= 1.0 rejects even a centered strategy
+    synth_weak_q1 = {
+        "sharpe": {"mean": 1.5, "std": 0.5, "p25": 1.1, "p75": 1.9},
+        "profit_factor": {"mean": 1.2, "median": 1.1, "p25": 0.95, "p10": 0.80},
+    }
+    assert score_synthetic_candidate(real_a, synth_weak_q1, mode="zscore", metric="sharpe")[0] == 2
+    assert (
+        score_synthetic_candidate(
+            real_a,
+            synth_weak_q1,
+            mode="zscore",
+            metric="sharpe",
+            min_pf_quantile="p25",
+            min_pf_value=1.0,
+        )[0]
+        == 0
+    )
+    assert (
+        score_synthetic_candidate(
+            real_a,
+            synth_weak_q1,
+            mode="zscore",
+            metric="sharpe",
+            min_pf_quantile="median",
+            min_pf_value=1.0,
+        )[0]
+        == 2
+    )
+
 
 def test_oos_lockbox_reveal_and_verify_methodology(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(ROOT)

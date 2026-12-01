@@ -121,11 +121,13 @@ synthetic_validation:
   retry_until_top_n: false      # If true, re-run evolution with new random seeds until top_n_strategies are filled
   max_seed_retries: 5           # Maximum extra random-seed runs when retry_until_top_n is true
   min_val_trades: 5             # Minimum Validation trades required
+  min_val_synth_pf_quantile: null  # Optional: null | mean | median | p25 | p10
+  min_val_synth_pf: 1.0            # Minimum synthetic Profit Factor required at that quantile
 ```
 
 ### Synthetic HoF Ranking Modes (`rank_hof_by_synthetic: true`)
 
-All modes first enforce a **quality gate** on Validation: `total_trades >= min_val_trades` and a **positive synthetic mean** (`mean > 0`, or `mean > 1.0` for `profit_factor`), preventing losing strategies from entering the Top-N even if centered.
+All modes first enforce a **quality gate** on Validation: `total_trades >= min_val_trades`, a **positive synthetic mean** (`mean > 0`, or `mean > 1.0` for `profit_factor`), and optionally a **synthetic Profit Factor quantile floor** (`min_val_synth_pf_quantile: p25` with `min_val_synth_pf: 1.0` requires at least 75% of synthetic Validation curves to be profitable), preventing losing or fragile strategies from entering the Top-N even if centered.
 
 | `ranking_mode` | Criterion | Behavior |
 |---|---|---|

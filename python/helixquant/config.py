@@ -446,6 +446,8 @@ class SyntheticValidationModel(BaseModel):
     retry_until_top_n: bool = False
     max_seed_retries: int = Field(default=5, ge=0, le=50)
     min_val_trades: int = 5
+    min_val_synth_pf_quantile: Literal["mean", "median", "p25", "p10"] | None = None
+    min_val_synth_pf: float = 1.0
 
     @model_validator(mode="after")
     def _validate_synth(self) -> "SyntheticValidationModel":
@@ -460,6 +462,10 @@ class SyntheticValidationModel(BaseModel):
         if self.min_val_trades < 0:
             raise ValueError(
                 f"synthetic_validation.min_val_trades must be >= 0, got {self.min_val_trades}"
+            )
+        if self.min_val_synth_pf <= 0.0:
+            raise ValueError(
+                f"synthetic_validation.min_val_synth_pf must be > 0, got {self.min_val_synth_pf}"
             )
         return self
 

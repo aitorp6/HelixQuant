@@ -152,13 +152,15 @@ def score_synthetic_candidate(
     metric: str = "sharpe",
     max_zscore: float = 1.0,
     min_trades: int = 5,
+    min_pf_quantile: str | None = None,
+    min_pf_value: float = 1.0,
 ) -> tuple[int, float]:
     """Score a Hall of Fame candidate by how well real performance sits in the center of its synthetic bell curve.
 
     Returns `(tier, score)` (higher is better):
-    - Tier 2: meets quality gate (`trades >= min_trades`, positive synthetic mean) AND center criterion.
+    - Tier 2: meets quality gate (`trades >= min_trades`, positive synthetic mean, optional PF quantile gate) AND center criterion.
     - Tier 1: meets quality gate but outside center gate (ordered by closeness to center `-|z|`).
-    - Tier 0: fails quality gate (insufficient trades or non-positive synthetic mean).
+    - Tier 0: fails quality gate (insufficient trades, non-positive synthetic mean, or PF quantile <= threshold).
     """
     trades = int(real_metrics.get("total_trades", 0))
     real_val = float(real_metrics.get(metric, 0.0))
@@ -171,6 +173,12 @@ def score_synthetic_candidate(
     pos_threshold = 1.0 if metric == "profit_factor" else 0.0
     if trades < min_trades or mean <= pos_threshold:
         return (0, mean - 1000.0)
+
+    if min_pf_quantile is not None:
+        pf_summary = synth_res.get("profit_factor") or {}
+        pf_q_val = float(pf_summary.get(min_pf_quantile, 0.0))
+        if pf_q_val <= min_pf_value:
+            return (0, mean - 1000.0)
 
     if std > 1e-12:
         abs_z = abs(real_val - mean) / std
@@ -237,6 +245,8 @@ def _rank_hof_candidates(
                     metric=sv_cfg.ranking_metric,
                     max_zscore=sv_cfg.max_zscore,
                     min_trades=sv_cfg.min_val_trades,
+                    min_pf_quantile=sv_cfg.min_val_synth_pf_quantile,
+                    min_pf_value=sv_cfg.min_val_synth_pf,
                 )
                 if hof_is_synth_results is not None:
                     is_tier, is_sc = score_synthetic_candidate(

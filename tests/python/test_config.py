@@ -156,6 +156,8 @@ def test_synthetic_validation_config_options():
         retry_until_top_n=True,
         max_seed_retries=3,
         min_val_trades=10,
+        min_val_synth_pf_quantile="p25",
+        min_val_synth_pf=1.05,
     )
     assert sv.ranking_mode == "zscore"
     assert sv.ranking_metric == "calmar"
@@ -165,6 +167,11 @@ def test_synthetic_validation_config_options():
     assert sv.strict_discard is True
     assert sv.retry_until_top_n is True
     assert sv.max_seed_retries == 3
+    assert sv.min_val_synth_pf_quantile == "p25"
+    assert sv.min_val_synth_pf == 1.05
+
+    with pytest.raises(ValueError, match="min_val_synth_pf"):
+        SyntheticValidationModel(min_val_synth_pf=0.0)
 
     with pytest.raises(ValueError, match="bank_path"):
         SyntheticValidationModel(enabled=True)
