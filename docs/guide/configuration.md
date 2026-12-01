@@ -200,7 +200,7 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 
 ### `in_sample`, `validation`, `test`
 
-- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), and `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, and optional `synthetic` center filter).
+- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, and optional `synthetic` center filter), plus optional `strict_discard`, `retry_until_top_n`, and `max_seed_retries`.
 - **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, and/or `synthetic`), plus `strict_discard`, `retry_until_top_n`, and `max_seed_retries`.
 - **`test`:** `enabled` (`false` by default = Test split is never evaluated or touched) and `show_in_report` (`false` = OOS Lockbox Mode when `test.enabled: true`).
 

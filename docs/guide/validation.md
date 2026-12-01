@@ -121,10 +121,16 @@ in_sample:
     max_drawdown_pct: 30.0
     min_profit_factor: 1.0
     synthetic:
-      enabled: false            # Set true to also require IS (Train) synthetic center
+      enabled: false            # Set true to require IS (Train) synthetic center
       ranking_mode: zscore
       ranking_metric: sharpe
       max_zscore: 1.5
+      min_trades: 5
+      min_pf_quantile: null     # Optional: null | mean | median | p25 | p10
+      min_pf: 1.0
+  strict_discard: false         # Also supported directly on in_sample
+  retry_until_top_n: false
+  max_seed_retries: 5
 
 validation:
   enabled: true

@@ -376,12 +376,20 @@ def run_experiment(
         (val_range is not None and cfg.validation.filters.enabled)
         or cfg.in_sample.filters.synthetic.enabled
     )
-    can_retry = bool(
-        cfg.validation.retry_until_top_n
-        and has_filters
-        and cfg.validation.max_seed_retries > 0
+    effective_strict_discard = bool(
+        cfg.in_sample.strict_discard
+        or (val_range is not None and cfg.validation.strict_discard)
     )
-    max_attempts = (1 + cfg.validation.max_seed_retries) if can_retry else 1
+    effective_retry = bool(
+        cfg.in_sample.retry_until_top_n
+        or (val_range is not None and cfg.validation.retry_until_top_n)
+    )
+    effective_max_retries = max(
+        cfg.in_sample.max_seed_retries if cfg.in_sample.retry_until_top_n else 0,
+        cfg.validation.max_seed_retries if (val_range is not None and cfg.validation.retry_until_top_n) else 0,
+    )
+    can_retry = bool(effective_retry and has_filters and effective_max_retries > 0)
+    max_attempts = (1 + effective_max_retries) if can_retry else 1
 
     passing_pool: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
     best_fallback: tuple[int, float, float, dict[str, Any], dict[str, Any] | None] | None = None
@@ -404,7 +412,7 @@ def run_experiment(
             attempt_cfg = cfg.model_copy(deep=True)
             attempt_cfg.evolution.seed = attempt_seed
             if on_retry is not None:
-                on_retry(attempt, cfg.validation.max_seed_retries, len(top_candidates), cfg.top_n_strategies, attempt_seed)
+                on_retry(attempt, effective_max_retries, len(top_candidates), cfg.top_n_strategies, attempt_seed)
 
         seeds_tried.append(attempt_seed)
         evo_res = engine.run_evolution(
@@ -471,7 +479,7 @@ def run_experiment(
             writer.writerows(flat_rows)
 
     synthetic_fallback_used = False
-    if using_synth and cfg.validation.strict_discard:
+    if using_synth and effective_strict_discard:
         if not top_candidates and best_fallback is not None:
             top_candidates = [(best_fallback[1], best_fallback[3], best_fallback[4])]
             synthetic_fallback_used = True

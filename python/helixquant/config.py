@@ -468,6 +468,9 @@ class InSampleModel(BaseModel):
     pct: float = 0.60
     fitness: FitnessModel = Field(default_factory=FitnessModel)
     filters: InSampleFiltersModel = Field(default_factory=InSampleFiltersModel)
+    strict_discard: bool = False
+    retry_until_top_n: bool = False
+    max_seed_retries: int = Field(default=5, ge=0, le=1000)
 
     @model_validator(mode="after")
     def _validate_is(self) -> "InSampleModel":
