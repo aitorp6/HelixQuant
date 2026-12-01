@@ -463,11 +463,12 @@ def run(
             if has_synth:
                 ss = r.get("synthetic_summary") or {}
                 if ss:
+                    prof_pct = float(ss.get("profitable_pct", float(ss.get("pct_positive", 0.0)) * 100.0))
                     row_vals.extend(
                         [
                             f"{float(ss.get('mean', 0.0)):.2f}",
                             f"{float(ss.get('zscore', 0.0)):+.2f}",
-                            f"{float(ss.get('pct_positive', 0.0))*100:.0f}%",
+                            f"{prof_pct:.0f}%",
                         ]
                     )
                 else:

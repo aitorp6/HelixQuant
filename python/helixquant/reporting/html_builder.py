@@ -192,12 +192,12 @@ def _top_strategies_table_html(
             sd = p.get("synthetic") or {}
             rd = p.get("real") or {}
             if sd:
-                # Default to sharpe_mean if present
-                s_mean = float(sd.get("sharpe_mean", 0.0))
-                s_std = float(sd.get("sharpe_std", 0.0))
+                sharpe_stats = sd.get("sharpe") or {}
+                s_mean = float(sharpe_stats.get("mean", 0.0))
+                s_std = float(sharpe_stats.get("std", 0.0))
                 r_val = float(rd.get("sharpe", 0.0))
                 z = (r_val - s_mean) / s_std if s_std > 1e-9 else 0.0
-                pct_pos = float(sd.get("pct_positive", 0.0)) * 100.0
+                pct_pos = float(sd.get("profitable_pct", 0.0))
                 synth_cols = (
                     f"<td class='num'>{s_mean:.2f}</td>"
                     f"<td class='num'>{z:+.2f}</td>"

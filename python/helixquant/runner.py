@@ -505,8 +505,9 @@ def run_experiment(
                 s_data = target_period.get("synthetic") or {}
                 r_data = target_period.get("real") or {}
                 metric_key = cfg.synthetic_validation.ranking_metric
-                mean_val = float(s_data.get(f"{metric_key}_mean", 0.0))
-                std_val = float(s_data.get(f"{metric_key}_std", 0.0))
+                metric_stats = s_data.get(metric_key) or {}
+                mean_val = float(metric_stats.get("mean", 0.0))
+                std_val = float(metric_stats.get("std", 0.0))
                 real_val = float(r_data.get(metric_key, 0.0))
                 zscore = (real_val - mean_val) / std_val if std_val > 1e-9 else 0.0
                 synth_summary = {
@@ -515,7 +516,7 @@ def run_experiment(
                     "std": std_val,
                     "real": real_val,
                     "zscore": zscore,
-                    "pct_positive": float(s_data.get("pct_positive", 0.0)),
+                    "profitable_pct": float(s_data.get("profitable_pct", 0.0)),
                 }
 
         top_strategies.append(
