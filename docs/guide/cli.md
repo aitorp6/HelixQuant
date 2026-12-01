@@ -150,3 +150,31 @@ helixquant export runs/<run_dir>/best_genome.json -f ninjascript -o MyStrat.cs -
 helixquant export runs/<run_dir>/best_genome.json -f python -o my_strat.py
 helixquant export runs/<run_dir>/best_genome.json -f yaml -o my_strat.yaml
 ```
+
+---
+
+## `helixquant generate-synthetic`
+
+Generates a reusable compact `.hqsynth` binary bank of statistically validated synthetic OHLCV curves.
+
+```bash
+helixquant generate-synthetic CSV_PATH -o OUTPUT.hqsynth [--count 50] [--keep 0.85] [--mode same_time_of_day|any] [--tick-size 0.25] [--seed 42] [--export-csv DIR]
+```
+
+**Example:**
+
+```bash
+helixquant generate-synthetic data/MNQ_15min_2024_2026_sample.csv \
+  -o data/local/synthetic/mnq_15m_50.hqsynth \
+  --count 50 --keep 0.85 --mode same_time_of_day --tick-size 0.25
+```
+
+---
+
+## `helixquant validate-synthetic`
+
+Evaluates any saved strategy `genome.json` across **IS (Train), OOS (Val), and Test** periods against a `.hqsynth` synthetic bank and prints a Real vs. Synthetic comparison table.
+
+```bash
+helixquant validate-synthetic GENOME_PATH --bank BANK.hqsynth [--csv REAL.csv] [--instrument MNQ] [--train-pct 0.70] [--val-pct 0.20]
+```

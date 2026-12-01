@@ -2,6 +2,10 @@ use genetic_core::backtest::engine::{run_backtest as core_run_backtest, Backtest
 use genetic_core::backtest::metrics::TradeRecord;
 use genetic_core::config::InstrumentSpec;
 use genetic_core::data::csv_loader::load_csv;
+use genetic_core::data::synthetic::{
+    evaluate_genome_on_bank, export_market_data_csv, load_synthetic_bank, make_synthetics_parallel,
+    read_synthetic_bank_meta, save_synthetic_bank, SyntheticBankMeta, SyntheticConfig,
+};
 use genetic_core::data::MarketData;
 use genetic_core::evolution::engine::{EvolutionConfig, EvolutionEngine};
 use genetic_core::genome::ast::StrategyGenome;
@@ -217,6 +221,147 @@ fn run_sensitivity(
     Ok(json_res)
 }
 
+#[pyfunction]
+#[pyo3(signature = (csv_path, output_path, count, synth_cfg_json, seed_base=42, symbol=None, export_csv_dir=None))]
+fn generate_synthetic_bank(
+    py: Python<'_>,
+    csv_path: &str,
+    output_path: &str,
+    count: usize,
+    synth_cfg_json: &str,
+    seed_base: u32,
+    symbol: Option<&str>,
+    export_csv_dir: Option<&str>,
+) -> PyResult<String> {
+    let cfg: SyntheticConfig =
+        serde_json::from_str(synth_cfg_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let csv_owned = csv_path.to_string();
+    let out_owned = output_path.to_string();
+    let sym_owned = symbol.map(|s| s.to_string());
+    let exp_owned = export_csv_dir.map(|s| s.to_string());
+
+    let json_res = py.allow_threads(move || {
+        let md = load_csv(&csv_owned, sym_owned.as_deref())
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        let raw = make_synthetics_parallel(&md, count, &cfg, seed_base);
+        let mut curves = Vec::with_capacity(count);
+        let mut attempts = Vec::with_capacity(count);
+        let mut failed = 0usize;
+        for (_k, opt_md, att) in raw {
+            if let Some(c) = opt_md {
+                curves.push(c);
+                attempts.push(att);
+            } else {
+                failed += 1;
+            }
+        }
+        if curves.is_empty() {
+            return Err(PyRuntimeError::new_err(
+                "No valid synthetic curves could be generated within max_attempts",
+            ));
+        }
+        let meta = SyntheticBankMeta {
+            version: 1,
+            symbol: md.symbol.clone(),
+            timeframe_minutes: md.timeframe_minutes,
+            rows: md.len(),
+            count: curves.len(),
+            keep: cfg.keep,
+            swap_mode: cfg.swap_mode,
+            tick_size: cfg.tick_size,
+            seed_base,
+            source_csv: csv_owned.clone(),
+            attempts,
+        };
+        save_synthetic_bank(&out_owned, &curves, &meta)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+
+        if let Some(dir) = exp_owned {
+            let dir_path = std::path::Path::new(&dir);
+            for (idx, curve) in curves.iter().enumerate() {
+                let p = dir_path.join(format!("synth_{:03}.csv", idx + 1));
+                export_market_data_csv(curve, &p)
+                    .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+            }
+        }
+
+        let payload = serde_json::json!({
+            "meta": meta,
+            "requested": count,
+            "generated": curves.len(),
+            "failed": failed,
+            "output_path": out_owned,
+        });
+        serde_json::to_string(&payload).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    })?;
+    Ok(json_res)
+}
+
+#[pyfunction]
+fn inspect_synthetic_bank(bank_path: &str) -> PyResult<String> {
+    let meta = read_synthetic_bank_meta(bank_path)
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+    serde_json::to_string(&meta).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+}
+
+#[pyfunction]
+#[pyo3(signature = (bank_path, genome_json, backtest_cfg_json, start_idx=None, end_idx=None))]
+fn evaluate_on_synthetic_bank(
+    py: Python<'_>,
+    bank_path: &str,
+    genome_json: &str,
+    backtest_cfg_json: &str,
+    start_idx: Option<usize>,
+    end_idx: Option<usize>,
+) -> PyResult<String> {
+    let genome: StrategyGenome =
+        serde_json::from_str(genome_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let bt_cfg: BacktestConfig = serde_json::from_str(backtest_cfg_json)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let bank_owned = bank_path.to_string();
+
+    let json_res = py.allow_threads(move || {
+        let (_meta, curves) = load_synthetic_bank(&bank_owned)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        let reg = IndicatorRegistry::with_builtins();
+        let res = evaluate_genome_on_bank(&curves, &genome, &bt_cfg, &reg, start_idx, end_idx)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&res).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    })?;
+    Ok(json_res)
+}
+
+#[pyfunction]
+#[pyo3(signature = (bank_path, genomes_json, backtest_cfg_json, start_idx=None, end_idx=None))]
+fn evaluate_batch_on_synthetic_bank(
+    py: Python<'_>,
+    bank_path: &str,
+    genomes_json: &str,
+    backtest_cfg_json: &str,
+    start_idx: Option<usize>,
+    end_idx: Option<usize>,
+) -> PyResult<String> {
+    let genomes: Vec<StrategyGenome> =
+        serde_json::from_str(genomes_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let bt_cfg: BacktestConfig = serde_json::from_str(backtest_cfg_json)
+        .map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let bank_owned = bank_path.to_string();
+
+    let json_res = py.allow_threads(move || {
+        let (_meta, curves) = load_synthetic_bank(&bank_owned)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        let reg = IndicatorRegistry::with_builtins();
+        let mut results = Vec::with_capacity(genomes.len());
+        for g in &genomes {
+            let res = evaluate_genome_on_bank(&curves, g, &bt_cfg, &reg, start_idx, end_idx)
+                .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+            results.push(res);
+        }
+        serde_json::to_string(&results).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    })?;
+    Ok(json_res)
+}
+
 #[pymodule]
 fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(list_indicators, m)?)?;
@@ -227,5 +372,9 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_walk_forward, m)?)?;
     m.add_function(wrap_pyfunction!(run_monte_carlo, m)?)?;
     m.add_function(wrap_pyfunction!(run_sensitivity, m)?)?;
+    m.add_function(wrap_pyfunction!(generate_synthetic_bank, m)?)?;
+    m.add_function(wrap_pyfunction!(inspect_synthetic_bank, m)?)?;
+    m.add_function(wrap_pyfunction!(evaluate_on_synthetic_bank, m)?)?;
+    m.add_function(wrap_pyfunction!(evaluate_batch_on_synthetic_bank, m)?)?;
     Ok(())
 }

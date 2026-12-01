@@ -520,5 +520,140 @@ def export(
         console.print(f"[green]Exported ({fmt}) to:[/green] {default_out}")
 
 
+@app.command("generate-synthetic")
+def generate_synthetic(
+    csv_path: Path = typer.Argument(..., help="Path to source OHLCV CSV file"),
+    output: Path = typer.Option(..., "--output", "-o", help="Output .hqsynth binary bank path"),
+    count: int = typer.Option(50, "--count", "-n", help="Number of synthetic curves to generate"),
+    keep: float = typer.Option(0.85, "--keep", help="Fraction of original bars kept intact (0.0..1.0)"),
+    mode: str = typer.Option(
+        "same_time_of_day",
+        "--mode",
+        help="Bar swap mode: 'any' or 'same_time_of_day'",
+    ),
+    tick_size: float | None = typer.Option(
+        None,
+        "--tick-size",
+        help="Optional tick size rounding (e.g. 0.25 for MNQ/MES)",
+    ),
+    seed: int = typer.Option(42, "--seed", help="Base RNG seed for deterministic generation"),
+    symbol: str | None = typer.Option(None, "--symbol", help="Optional symbol override"),
+    export_csv: Path | None = typer.Option(
+        None,
+        "--export-csv",
+        help="Optional directory to also dump individual synth_XXX.csv files",
+    ),
+) -> None:
+    """Generate a compact .hqsynth binary bank of statistically validated synthetic OHLCV curves."""
+    if mode not in ("any", "same_time_of_day"):
+        console.print(f"[red]Invalid --mode '{mode}'. Use 'any' or 'same_time_of_day'.[/red]")
+        raise typer.Exit(code=1)
+    if count < 1:
+        console.print("[red]--count must be >= 1[/red]")
+        raise typer.Exit(code=1)
+
+    synth_cfg = {
+        "keep": keep,
+        "swap_mode": mode,
+        "tick_size": tick_size,
+    }
+    console.print(
+        f"[cyan]Generating {count} synthetic curves[/cyan] from {csv_path} "
+        f"(mode={mode}, keep={keep}, tick={tick_size})..."
+    )
+    res = engine.generate_synthetic_bank(
+        str(csv_path),
+        str(output),
+        count=count,
+        synth_cfg=synth_cfg,
+        seed_base=seed,
+        symbol=symbol,
+        export_csv_dir=str(export_csv) if export_csv is not None else None,
+    )
+    meta = res["meta"]
+    size_mb = output.stat().st_size / (1024 * 1024) if output.exists() else 0.0
+    console.print(
+        Panel(
+            f"[bold green]Synthetic bank saved:[/bold green] {output} ({size_mb:.2f} MB)\n"
+            f"Symbol: {meta['symbol']} ({meta['timeframe_minutes']}m) | Rows: {meta['rows']:,}\n"
+            f"Curves: {res['generated']}/{res['requested']} generated (failed: {res['failed']}) | "
+            f"Mode: {meta['swap_mode']} | Keep: {meta['keep']} | Tick: {meta['tick_size']}",
+            title="HelixQuant Synthetic Bank",
+            border_style="green",
+        )
+    )
+
+
+@app.command("validate-synthetic")
+def validate_synthetic(
+    genome_path: Path = typer.Argument(..., help="Path to strategy genome JSON file"),
+    bank_path: Path = typer.Option(..., "--bank", "-b", help="Path to .hqsynth synthetic bank file"),
+    csv_path: Path | None = typer.Option(
+        None,
+        "--csv",
+        help="Source real OHLCV CSV (defaults to source_csv recorded in the .hqsynth header)",
+    ),
+    instrument: str = typer.Option("MNQ", "--instrument", "-i", help="Instrument preset name"),
+    train_pct: float = typer.Option(0.70, "--train-pct", help="In-Sample (Train) fraction"),
+    val_pct: float = typer.Option(0.20, "--val-pct", help="Validation fraction (0.0 to skip)"),
+    capital: float = typer.Option(25_000.0, "--capital", help="Initial capital"),
+    contracts: int = typer.Option(1, "--contracts", help="Number of contracts"),
+    warmup: int = typer.Option(60, "--warmup", help="Warmup bars"),
+) -> None:
+    """Validate a strategy across IS, Val, and Test periods against a .hqsynth synthetic bank."""
+    raw = json.loads(genome_path.read_text(encoding="utf-8"))
+    genome = raw["genome"] if "genome" in raw else raw
+
+    meta = engine.inspect_synthetic_bank(str(bank_path))
+    real_csv = str(csv_path) if csv_path is not None else meta["source_csv"]
+
+    presets = load_instrument_presets()
+    inst = presets[instrument.upper()]
+    bt_cfg = {
+        "instrument": inst.model_dump(),
+        "initial_capital": capital,
+        "contracts": contracts,
+        "warmup_bars": warmup,
+        "record_trades": False,
+        "record_equity": False,
+    }
+
+    splits = engine.split_dataset_indices(real_csv, train_pct, val_pct)
+    periods: list[tuple[str, int, int]] = [
+        ("IS (Train)", splits["train"][0], splits["train"][1]),
+    ]
+    if splits.get("val") is not None:
+        periods.append(("OOS (Val)", splits["val"][0], splits["val"][1]))
+    periods.append(("Test", splits["test"][0], splits["test"][1]))
+
+    table = Table(
+        title=f"Synthetic Validation ({meta['count']} curves, mode={meta['swap_mode']}) — {genome_path.name}"
+    )
+    table.add_column("Period", style="bold cyan", no_wrap=True)
+    table.add_column("Real Net $", justify="right")
+    table.add_column("Synth Mean $", justify="right")
+    table.add_column("Synth P25..P75 $", justify="right")
+    table.add_column("Real Sharpe", justify="right")
+    table.add_column("Synth Sharpe (Mean)", justify="right")
+    table.add_column("Synth Prof %", justify="right")
+
+    for label, s_idx, e_idx in periods:
+        real_bt = engine.run_backtest(real_csv, genome, bt_cfg, s_idx, e_idx)
+        synth_res = engine.evaluate_on_synthetic_bank(str(bank_path), genome, bt_cfg, s_idx, e_idx)
+        rm = real_bt["metrics"]
+        sn = synth_res["net_profit"]
+        ss = synth_res["sharpe"]
+        table.add_row(
+            label,
+            f"${rm['net_profit']:,.2f}",
+            f"${sn['mean']:,.2f}",
+            f"${sn['p25']:,.0f} .. ${sn['p75']:,.0f}",
+            f"{rm['sharpe']:.2f}",
+            f"{ss['mean']:.2f}",
+            f"{synth_res['profitable_pct']:.1f}%",
+        )
+    console.print(table)
+
+
 if __name__ == "__main__":
     app()

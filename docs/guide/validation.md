@@ -62,3 +62,22 @@ Implemented in `crates/genetic_core/src/validation/monte_carlo.rs` and paralleli
 2. Stop Loss and Take Profit distances.
 
 It reports `profitable_ratio` (fraction of perturbed variants remaining net profitable) and `sharpe_stability` (average perturbed Sharpe divided by base Sharpe), exposing fragile over-optimized parameters at a glance.
+
+---
+
+## Synthetic Market Data Validation (`.hqsynth`)
+
+HelixQuant includes a Rust-native synthetic OHLCV generator (`crates/genetic_core/src/data/synthetic.rs`) that creates statistically faithful alternative market paths while preserving real market microstructure:
+
+- **Bar Swapping Modes (`SwapMode`):**
+  - `any`: replaces `(1 - keep)` of relative bars (`O/H/L/C` + `Volume`) with random bars from the dataset.
+  - `same_time_of_day`: swaps each selected bar **only with bars sharing the exact same `minutes_of_day`** (preserving intraday seasonality for any timeframe: 5m, 15m, 60m, etc.).
+- **Exact Tick Rounding (`tick_size`):** rounds synthetic `O/H/L/C` prices to exact instrument ticks (e.g. `0.25` for `MNQ`/`MES`) while enforcing `High >= max(O, C)` and `Low <= min(O, C)`.
+- **3-Gate Statistical Validation:** each synthetic curve is accepted only if it passes Kolmogorov-Smirnov (`KS_P = 0.95`), return autocorrelation (`ACF > 0.80`, 20 lags), and squared-return autocorrelation (`ACF² > 0.80`, volatility clustering).
+- **Compact Binary Bank (`.hqsynth`):** stores shared timestamps/session columns once followed by contiguous `f64` OHLCV arrays for fast parallel loading (with optional `--export-csv` to inspect individual curves).
+
+### Recommended Post-Evolution Workflow
+
+1. Generate a reusable `.hqsynth` bank once with `helixquant generate-synthetic`.
+2. Evolve strategies on **real In-Sample (`Train`)** data (avoiding in-generation synthetic evaluation to prevent ~100× compute overhead and overfitting to generator artifacts).
+3. Validate evolved strategies across **IS (Train), OOS (Val), and Test** via `helixquant validate-synthetic` or by enabling `synthetic_validation:` in YAML, checking whether real `Test` performance aligns with the synthetic distribution (mean, median, P25–P75).

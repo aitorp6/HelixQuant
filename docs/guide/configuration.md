@@ -214,3 +214,4 @@ See [Metrics Reference](../reference/metrics.md) for the full list of 14 availab
 - **`walk_forward`:** `n_splits` (`5`), `train_ratio` (`0.70`), optional fixed `in_sample_bars` / `out_of_sample_bars`, and `anchored` (`false` = rolling, `true` = expanding).
 - **`monte_carlo`:** `simulations` (`1000`), `with_replacement` (`true`), `extra_slippage_ticks_max` (`1`), `trade_skip_prob` (`0.0`), `ruin_dd_pct` (`30.0`), `seed` (`42`; also supports `null` or `"random"` and saves the resolved seed to `config.yaml` and `summary.json`).
 - **`sensitivity`:** `perturbation_pcts` (`[-0.2, -0.1, 0.1, 0.2]`).
+- **`synthetic_validation`:** `enabled` (`false`), `bank_path` (path to `.hqsynth` file), and `rank_hof_by_synthetic` (`false`; blends Validation Sharpe with synthetic Validation mean Sharpe when ranking HoF candidates into Top-N, keeping real `Test` untouched).

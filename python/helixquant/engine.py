@@ -127,3 +127,62 @@ def run_sensitivity(
         symbol,
     )
     return json.loads(raw)
+
+
+def generate_synthetic_bank(
+    csv_path: str,
+    output_path: str,
+    count: int,
+    synth_cfg: dict[str, Any],
+    seed_base: int = 42,
+    symbol: str | None = None,
+    export_csv_dir: str | None = None,
+) -> dict[str, Any]:
+    raw = _engine.generate_synthetic_bank(
+        str(csv_path),
+        str(output_path),
+        int(count),
+        json.dumps(synth_cfg),
+        int(seed_base),
+        symbol,
+        str(export_csv_dir) if export_csv_dir is not None else None,
+    )
+    return json.loads(raw)
+
+
+def inspect_synthetic_bank(bank_path: str) -> dict[str, Any]:
+    return json.loads(_engine.inspect_synthetic_bank(str(bank_path)))
+
+
+def evaluate_on_synthetic_bank(
+    bank_path: str,
+    genome: dict[str, Any],
+    backtest_cfg: dict[str, Any],
+    start_idx: int | None = None,
+    end_idx: int | None = None,
+) -> dict[str, Any]:
+    raw = _engine.evaluate_on_synthetic_bank(
+        str(bank_path),
+        json.dumps(genome),
+        json.dumps(backtest_cfg),
+        start_idx,
+        end_idx,
+    )
+    return json.loads(raw)
+
+
+def evaluate_batch_on_synthetic_bank(
+    bank_path: str,
+    genomes: list[dict[str, Any]],
+    backtest_cfg: dict[str, Any],
+    start_idx: int | None = None,
+    end_idx: int | None = None,
+) -> list[dict[str, Any]]:
+    raw = _engine.evaluate_batch_on_synthetic_bank(
+        str(bank_path),
+        json.dumps(genomes),
+        json.dumps(backtest_cfg),
+        start_idx,
+        end_idx,
+    )
+    return json.loads(raw)

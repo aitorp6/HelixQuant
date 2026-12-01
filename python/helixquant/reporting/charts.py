@@ -639,3 +639,88 @@ def build_gene_importance_chart(hall_of_fame: list[dict[str, Any]]) -> go.Figure
     fig.update_xaxes(title_text="% of AST Ops", range=[0, 105], row=1, col=2)
     fig.update_xaxes(title_text="% of HoF", range=[0, 105], row=1, col=3)
     return fig
+
+
+def build_synthetic_validation_chart(synth_val: dict[str, Any]) -> go.Figure | None:
+    periods = (synth_val or {}).get("periods") or {}
+    if not periods:
+        return None
+
+    fig = make_subplots(
+        rows=1,
+        cols=2,
+        subplot_titles=("Net Profit ($): Real vs. Synthetic", "Sharpe Ratio: Real vs. Synthetic"),
+        horizontal_spacing=0.12,
+    )
+
+    real_net_x, real_net_y = [], []
+    real_sh_x, real_sh_y = [], []
+    for label, entry in periods.items():
+        syn = entry.get("synthetic") or {}
+        real = entry.get("real") or {}
+        nets = syn.get("per_curve_net_profit") or []
+        sharpes = syn.get("per_curve_sharpe") or []
+        if nets:
+            fig.add_trace(
+                go.Box(
+                    y=nets,
+                    name=label,
+                    marker_color="#1f77b4",
+                    boxmean=True,
+                    showlegend=False,
+                ),
+                row=1,
+                col=1,
+            )
+            real_net_x.append(label)
+            real_net_y.append(float(real.get("net_profit", 0.0)))
+        if sharpes:
+            fig.add_trace(
+                go.Box(
+                    y=sharpes,
+                    name=label,
+                    marker_color="#2ca02c",
+                    boxmean=True,
+                    showlegend=False,
+                ),
+                row=1,
+                col=2,
+            )
+            real_sh_x.append(label)
+            real_sh_y.append(float(real.get("sharpe", 0.0)))
+
+    if not real_net_x and not real_sh_x:
+        return None
+
+    fig.add_trace(
+        go.Scatter(
+            x=real_net_x,
+            y=real_net_y,
+            mode="markers",
+            name="Real Strategy",
+            marker=dict(symbol="diamond", size=12, color="#d62728", line=dict(width=1.5, color="#111")),
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=real_sh_x,
+            y=real_sh_y,
+            mode="markers",
+            name="Real Strategy",
+            marker=dict(symbol="diamond", size=12, color="#d62728", line=dict(width=1.5, color="#111")),
+            showlegend=False,
+        ),
+        row=1,
+        col=2,
+    )
+
+    fig.update_layout(
+        title=dict(text="Multi-Period Synthetic Validation (IS / Val / Test)", x=0.01, y=0.96),
+        template="plotly_white",
+        height=420,
+        margin=dict(t=100, b=50),
+        legend=dict(orientation="h", x=1.0, xanchor="right", y=1.13, yanchor="bottom"),
+    )
+    return fig

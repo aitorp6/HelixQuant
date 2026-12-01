@@ -1,7 +1,14 @@
+use crate::backtest::engine::{run_backtest, BacktestConfig};
 use crate::data::MarketData;
+use crate::error::{GeneticError, Result};
+use crate::genome::ast::StrategyGenome;
+use crate::indicators::{IndicatorCache, IndicatorRegistry};
 use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
+use std::fs::File;
+use std::io::{BufReader, BufWriter, Read, Write};
+use std::path::Path;
 
 pub const KS_P: f64 = 0.95;
 pub const ACF_RET: f64 = 0.80;
@@ -468,6 +475,368 @@ pub fn make_synthetics_parallel(
         .collect()
 }
 
+const HQSYNTH_MAGIC: &[u8; 8] = b"HQSYNTH1";
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyntheticBankMeta {
+    pub version: u32,
+    pub symbol: String,
+    pub timeframe_minutes: u32,
+    pub rows: usize,
+    pub count: usize,
+    pub keep: f64,
+    pub swap_mode: SwapMode,
+    pub tick_size: Option<f64>,
+    pub seed_base: u32,
+    pub source_csv: String,
+    pub attempts: Vec<usize>,
+}
+
+fn write_f64_slice<W: Write>(w: &mut W, data: &[f64]) -> Result<()> {
+    for &v in data {
+        w.write_all(&v.to_le_bytes())?;
+    }
+    Ok(())
+}
+
+fn read_f64_vec<R: Read>(r: &mut R, len: usize) -> Result<Vec<f64>> {
+    let mut buf = vec![0u8; len * 8];
+    r.read_exact(&mut buf)?;
+    let mut out = Vec::with_capacity(len);
+    for chunk in buf.chunks_exact(8) {
+        out.push(f64::from_le_bytes(chunk.try_into().unwrap()));
+    }
+    Ok(out)
+}
+
+/// Save a bank of synthetic MarketData curves into a compact single `.hqsynth` binary file
+/// sharing timestamps and session columns across all curves.
+pub fn save_synthetic_bank<P: AsRef<Path>>(
+    path: P,
+    curves: &[MarketData],
+    meta: &SyntheticBankMeta,
+) -> Result<()> {
+    if curves.is_empty() {
+        return Err(GeneticError::InvalidData(
+            "Cannot save empty synthetic bank".to_string(),
+        ));
+    }
+    let rows = curves[0].len();
+    for (idx, c) in curves.iter().enumerate() {
+        if c.len() != rows {
+            return Err(GeneticError::InvalidData(format!(
+                "Synthetic curve {idx} has {} rows, expected {rows}",
+                c.len()
+            )));
+        }
+    }
+    if let Some(parent) = path.as_ref().parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+
+    let file = File::create(path)?;
+    let mut w = BufWriter::new(file);
+    w.write_all(HQSYNTH_MAGIC)?;
+
+    let mut header = meta.clone();
+    header.version = 1;
+    header.rows = rows;
+    header.count = curves.len();
+    let header_bytes = serde_json::to_vec(&header)?;
+    w.write_all(&(header_bytes.len() as u32).to_le_bytes())?;
+    w.write_all(&header_bytes)?;
+
+    // Shared time/session columns written once
+    let ref_curve = &curves[0];
+    for &ts in &ref_curve.timestamps {
+        w.write_all(&ts.to_le_bytes())?;
+    }
+    for &di in &ref_curve.day_index {
+        w.write_all(&di.to_le_bytes())?;
+    }
+    for &m in &ref_curve.minutes_of_day {
+        w.write_all(&m.to_le_bytes())?;
+    }
+    w.write_all(&ref_curve.day_of_week)?;
+
+    // Per-curve OHLCV arrays
+    for curve in curves {
+        write_f64_slice(&mut w, &curve.open)?;
+        write_f64_slice(&mut w, &curve.high)?;
+        write_f64_slice(&mut w, &curve.low)?;
+        write_f64_slice(&mut w, &curve.close)?;
+        write_f64_slice(&mut w, &curve.volume)?;
+    }
+    w.flush()?;
+    Ok(())
+}
+
+/// Read only the metadata header of a `.hqsynth` bank without loading all OHLCV curves.
+pub fn read_synthetic_bank_meta<P: AsRef<Path>>(path: P) -> Result<SyntheticBankMeta> {
+    let file = File::open(path)?;
+    let mut r = BufReader::new(file);
+    let mut magic = [0u8; 8];
+    r.read_exact(&mut magic)?;
+    if &magic != HQSYNTH_MAGIC {
+        return Err(GeneticError::InvalidData(
+            "Invalid .hqsynth magic header".to_string(),
+        ));
+    }
+    let mut len_buf = [0u8; 4];
+    r.read_exact(&mut len_buf)?;
+    let header_len = u32::from_le_bytes(len_buf) as usize;
+    let mut header_bytes = vec![0u8; header_len];
+    r.read_exact(&mut header_bytes)?;
+    let meta: SyntheticBankMeta = serde_json::from_slice(&header_bytes)?;
+    Ok(meta)
+}
+
+/// Load a complete `.hqsynth` bank into memory as `Vec<MarketData>`.
+pub fn load_synthetic_bank<P: AsRef<Path>>(path: P) -> Result<(SyntheticBankMeta, Vec<MarketData>)> {
+    let file = File::open(path)?;
+    let mut r = BufReader::new(file);
+    let mut magic = [0u8; 8];
+    r.read_exact(&mut magic)?;
+    if &magic != HQSYNTH_MAGIC {
+        return Err(GeneticError::InvalidData(
+            "Invalid .hqsynth magic header".to_string(),
+        ));
+    }
+    let mut len_buf = [0u8; 4];
+    r.read_exact(&mut len_buf)?;
+    let header_len = u32::from_le_bytes(len_buf) as usize;
+    let mut header_bytes = vec![0u8; header_len];
+    r.read_exact(&mut header_bytes)?;
+    let meta: SyntheticBankMeta = serde_json::from_slice(&header_bytes)?;
+
+    let rows = meta.rows;
+    let mut ts_buf = vec![0u8; rows * 8];
+    r.read_exact(&mut ts_buf)?;
+    let timestamps: Vec<i64> = ts_buf
+        .chunks_exact(8)
+        .map(|c| i64::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+
+    let mut di_buf = vec![0u8; rows * 4];
+    r.read_exact(&mut di_buf)?;
+    let day_index: Vec<u32> = di_buf
+        .chunks_exact(4)
+        .map(|c| u32::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+
+    let mut mod_buf = vec![0u8; rows * 2];
+    r.read_exact(&mut mod_buf)?;
+    let minutes_of_day: Vec<u16> = mod_buf
+        .chunks_exact(2)
+        .map(|c| u16::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+
+    let mut day_of_week = vec![0u8; rows];
+    r.read_exact(&mut day_of_week)?;
+
+    let mut curves = Vec::with_capacity(meta.count);
+    for _ in 0..meta.count {
+        let open = read_f64_vec(&mut r, rows)?;
+        let high = read_f64_vec(&mut r, rows)?;
+        let low = read_f64_vec(&mut r, rows)?;
+        let close = read_f64_vec(&mut r, rows)?;
+        let volume = read_f64_vec(&mut r, rows)?;
+        curves.push(MarketData {
+            symbol: meta.symbol.clone(),
+            timeframe_minutes: meta.timeframe_minutes,
+            timestamps: timestamps.clone(),
+            day_index: day_index.clone(),
+            minutes_of_day: minutes_of_day.clone(),
+            day_of_week: day_of_week.clone(),
+            open,
+            high,
+            low,
+            close,
+            volume,
+        });
+    }
+    Ok((meta, curves))
+}
+
+fn format_unix_utc(ts: i64) -> String {
+    let days = ts.div_euclid(86_400);
+    let secs = ts.rem_euclid(86_400);
+    let hour = secs / 3600;
+    let minute = (secs % 3600) / 60;
+    let second = secs % 60;
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + if m <= 2 { 1 } else { 0 };
+    format!("{year:04}-{m:02}-{d:02} {hour:02}:{minute:02}:{second:02}")
+}
+
+/// Export a single synthetic MarketData curve to standard HelixQuant CSV format.
+pub fn export_market_data_csv<P: AsRef<Path>>(md: &MarketData, path: P) -> Result<()> {
+    if let Some(parent) = path.as_ref().parent() {
+        if !parent.as_os_str().is_empty() {
+            std::fs::create_dir_all(parent)?;
+        }
+    }
+    let file = File::create(path)?;
+    let mut w = BufWriter::new(file);
+    writeln!(w, "Time,Open,High,Low,Close,Volume")?;
+    for i in 0..md.len() {
+        writeln!(
+            w,
+            "{},{},{},{},{},{}",
+            format_unix_utc(md.timestamps[i]),
+            md.open[i],
+            md.high[i],
+            md.low[i],
+            md.close[i],
+            md.volume[i]
+        )?;
+    }
+    w.flush()?;
+    Ok(())
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyntheticMetricSummary {
+    pub mean: f64,
+    pub median: f64,
+    pub p10: f64,
+    pub p25: f64,
+    pub p75: f64,
+    pub p90: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyntheticEvalResult {
+    pub count: usize,
+    pub profitable_pct: f64,
+    pub net_profit: SyntheticMetricSummary,
+    pub sharpe: SyntheticMetricSummary,
+    pub profit_factor: SyntheticMetricSummary,
+    pub max_drawdown_pct: SyntheticMetricSummary,
+    pub calmar: SyntheticMetricSummary,
+    pub total_trades: SyntheticMetricSummary,
+    pub per_curve_net_profit: Vec<f64>,
+    pub per_curve_sharpe: Vec<f64>,
+}
+
+fn summarize_values(vals: &[f64]) -> SyntheticMetricSummary {
+    if vals.is_empty() {
+        return SyntheticMetricSummary {
+            mean: 0.0,
+            median: 0.0,
+            p10: 0.0,
+            p25: 0.0,
+            p75: 0.0,
+            p90: 0.0,
+            min: 0.0,
+            max: 0.0,
+        };
+    }
+    let mut s = vals.to_vec();
+    s.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let pct = |p: f64| -> f64 {
+        let idx = ((s.len() - 1) as f64) * p.clamp(0.0, 1.0);
+        let lo = idx.floor() as usize;
+        let hi = idx.ceil() as usize;
+        if lo == hi {
+            s[lo]
+        } else {
+            s[lo] * (1.0 - (idx - lo as f64)) + s[hi] * (idx - lo as f64)
+        }
+    };
+    let mean = s.iter().sum::<f64>() / (s.len() as f64);
+    SyntheticMetricSummary {
+        mean,
+        median: pct(0.50),
+        p10: pct(0.10),
+        p25: pct(0.25),
+        p75: pct(0.75),
+        p90: pct(0.90),
+        min: s[0],
+        max: s[s.len() - 1],
+    }
+}
+
+/// Evaluate a strategy genome in parallel across all curves in a synthetic bank
+/// (optionally sliced to `[start_bar, end_bar)` for IS / Val / Test).
+pub fn evaluate_genome_on_bank(
+    bank: &[MarketData],
+    genome: &StrategyGenome,
+    bt_cfg: &BacktestConfig,
+    registry: &IndicatorRegistry,
+    start_bar: Option<usize>,
+    end_bar: Option<usize>,
+) -> Result<SyntheticEvalResult> {
+    let mut fast_cfg = bt_cfg.clone();
+    fast_cfg.record_trades = false;
+    fast_cfg.record_equity = false;
+
+    let metrics_res: Vec<Result<crate::backtest::metrics::BacktestMetrics>> = bank
+        .par_iter()
+        .map(|md| {
+            let sliced = match (start_bar, end_bar) {
+                (Some(s), Some(e)) => md.slice(s, e)?,
+                (Some(s), None) => md.slice(s, md.len())?,
+                (None, Some(e)) => md.slice(0, e)?,
+                (None, None) => md.clone(),
+            };
+            let cache = IndicatorCache::new();
+            let res = run_backtest(&sliced, &cache, registry, genome, &fast_cfg)?;
+            Ok(res.metrics)
+        })
+        .collect();
+
+    let mut net_profits = Vec::with_capacity(bank.len());
+    let mut sharpes = Vec::with_capacity(bank.len());
+    let mut pfs = Vec::with_capacity(bank.len());
+    let mut dds = Vec::with_capacity(bank.len());
+    let mut calmars = Vec::with_capacity(bank.len());
+    let mut trades = Vec::with_capacity(bank.len());
+
+    for item in metrics_res {
+        let m = item?;
+        net_profits.push(m.net_profit);
+        sharpes.push(m.sharpe);
+        pfs.push(m.profit_factor);
+        dds.push(m.max_drawdown_pct);
+        calmars.push(m.calmar);
+        trades.push(m.total_trades as f64);
+    }
+
+    let count = net_profits.len();
+    let prof = net_profits.iter().filter(|&&v| v > 0.0).count();
+    let profitable_pct = if count > 0 {
+        (prof as f64 / count as f64) * 100.0
+    } else {
+        0.0
+    };
+
+    Ok(SyntheticEvalResult {
+        count,
+        profitable_pct,
+        net_profit: summarize_values(&net_profits),
+        sharpe: summarize_values(&sharpes),
+        profit_factor: summarize_values(&pfs),
+        max_drawdown_pct: summarize_values(&dds),
+        calmar: summarize_values(&calmars),
+        total_trades: summarize_values(&trades),
+        per_curve_net_profit: net_profits,
+        per_curve_sharpe: sharpes,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -613,5 +982,95 @@ mod tests {
             assert_eq!(sa.close, sb.close);
             assert_eq!(sa.volume, sb.volume);
         }
+    }
+
+    #[test]
+    fn test_hqsynth_save_load_export_csv_and_evaluate() {
+        use crate::config::InstrumentSpec;
+        use crate::genome::ast::{
+            BoolExpr, CmpOp, Operand, RiskParams, SeriesRef, SessionFilter, StopSpec,
+            TradeDirection, CURRENT_SCHEMA_VERSION,
+        };
+
+        let md = sample_mnq_slice(1200);
+        let cfg = SyntheticConfig {
+            keep: 0.85,
+            swap_mode: SwapMode::SameTimeOfDay,
+            tick_size: Some(0.25),
+            ..Default::default()
+        };
+        let raw = make_synthetics_parallel(&md, 3, &cfg, 7);
+        let curves: Vec<MarketData> = raw.iter().filter_map(|(_, c, _)| c.clone()).collect();
+        assert_eq!(curves.len(), 3);
+
+        let meta = SyntheticBankMeta {
+            version: 1,
+            symbol: md.symbol.clone(),
+            timeframe_minutes: md.timeframe_minutes,
+            rows: md.len(),
+            count: curves.len(),
+            keep: cfg.keep,
+            swap_mode: cfg.swap_mode,
+            tick_size: cfg.tick_size,
+            seed_base: 7,
+            source_csv: "data/MNQ_15min_2024_2026_sample.csv".to_string(),
+            attempts: raw.iter().map(|(_, _, a)| *a).collect(),
+        };
+
+        let tmp = std::env::temp_dir();
+        let bank_path = tmp.join("helixquant_test_bank.hqsynth");
+        save_synthetic_bank(&bank_path, &curves, &meta).unwrap();
+
+        let meta_only = read_synthetic_bank_meta(&bank_path).unwrap();
+        assert_eq!(meta_only.count, 3);
+        assert_eq!(meta_only.rows, 1200);
+        assert_eq!(meta_only.swap_mode, SwapMode::SameTimeOfDay);
+
+        let (loaded_meta, loaded_curves) = load_synthetic_bank(&bank_path).unwrap();
+        assert_eq!(loaded_meta.count, 3);
+        assert_eq!(loaded_curves.len(), 3);
+        assert_eq!(loaded_curves[0].close, curves[0].close);
+        assert_eq!(loaded_curves[1].volume, curves[1].volume);
+        assert_eq!(loaded_curves[2].timestamps, curves[2].timestamps);
+
+        // CSV export roundtrip
+        let csv_out = tmp.join("helixquant_test_synth_001.csv");
+        export_market_data_csv(&loaded_curves[0], &csv_out).unwrap();
+        let reloaded_csv = load_csv(&csv_out, Some("MNQ")).unwrap();
+        assert_eq!(reloaded_csv.len(), 1200);
+        assert!((reloaded_csv.close[10] - loaded_curves[0].close[10]).abs() < 1e-9);
+
+        // Parallel strategy evaluation on bank slice
+        let genome = StrategyGenome {
+            schema_version: CURRENT_SCHEMA_VERSION.to_string(),
+            direction: TradeDirection::LongOnly,
+            entry_long: Some(BoolExpr::Cmp {
+                left: SeriesRef { indicator: "Close".into(), params: vec![], shift: 0 },
+                op: CmpOp::Gt,
+                right: Operand::Series(SeriesRef { indicator: "Open".into(), params: vec![], shift: 0 }),
+            }),
+            entry_short: None,
+            exit_long: None,
+            exit_short: None,
+            risk: RiskParams {
+                stop_loss: StopSpec::Ticks(20),
+                take_profit: StopSpec::Ticks(40),
+                ..Default::default()
+            },
+            session: SessionFilter::default(),
+        };
+        let bt_cfg = BacktestConfig {
+            instrument: InstrumentSpec::mnq(),
+            warmup_bars: 20,
+            ..Default::default()
+        };
+        let reg = IndicatorRegistry::with_builtins();
+        let eval = evaluate_genome_on_bank(&loaded_curves, &genome, &bt_cfg, &reg, Some(0), Some(800)).unwrap();
+        assert_eq!(eval.count, 3);
+        assert_eq!(eval.per_curve_net_profit.len(), 3);
+        assert!(eval.sharpe.mean.is_finite());
+
+        let _ = std::fs::remove_file(&bank_path);
+        let _ = std::fs::remove_file(&csv_out);
     }
 }

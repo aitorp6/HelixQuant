@@ -701,3 +701,88 @@ def test_gene_importance_stats_and_chart():
         include_plotlyjs=False,
     )
     assert "Indicator & Gene Importance Across Hall of Fame" in html_str
+
+
+def test_synthetic_cli_and_runner_integration(tmp_path: Path):
+    from typer.testing import CliRunner
+    from helixquant.cli import app
+    from helixquant.config import (
+        DataConfig,
+        EvolutionModel,
+        MonteCarloModel,
+        RunConfig,
+        SensitivityModel,
+        SyntheticValidationModel,
+    )
+    from helixquant.runner import run_experiment
+
+    # Slice first 2000 bars of tracked sample CSV for a fast test
+    src_lines = (ROOT / "data" / "MNQ_15min_2024_2026_sample.csv").read_text(encoding="utf-8").splitlines()
+    mini_csv = tmp_path / "mini_mnq.csv"
+    mini_csv.write_text("\n".join(src_lines[:2001]) + "\n", encoding="utf-8")
+
+    bank_file = tmp_path / "mini_mnq.hqsynth"
+    csv_dump = tmp_path / "csv_dump"
+    cli_runner = CliRunner()
+    res_gen = cli_runner.invoke(
+        app,
+        [
+            "generate-synthetic",
+            str(mini_csv),
+            "-o",
+            str(bank_file),
+            "-n",
+            "3",
+            "--keep",
+            "0.85",
+            "--mode",
+            "same_time_of_day",
+            "--tick-size",
+            "0.25",
+            "--seed",
+            "11",
+            "--export-csv",
+            str(csv_dump),
+        ],
+    )
+    assert res_gen.exit_code == 0, res_gen.stdout
+    assert bank_file.is_file()
+    assert (csv_dump / "synth_001.csv").is_file()
+
+    cfg = RunConfig(
+        experiment_name="synth_run",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(mini_csv), train_pct=0.6, val_pct=0.2),
+        evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=3),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        synthetic_validation=SyntheticValidationModel(
+            enabled=True,
+            bank_path=str(bank_file),
+            rank_hof_by_synthetic=True,
+        ),
+        top_n_strategies=1,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(cfg)
+    synth_json = run_dir / "strategies" / "rank_01" / "synthetic_validation.json"
+    assert synth_json.is_file()
+    html_text = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Multi-Period Synthetic Validation" in html_text
+
+    res_val = cli_runner.invoke(
+        app,
+        [
+            "validate-synthetic",
+            str(run_dir / "best_genome.json"),
+            "--bank",
+            str(bank_file),
+            "--instrument",
+            "MNQ",
+        ],
+    )
+    assert res_val.exit_code == 0, res_val.stdout
+    assert "IS (Train)" in res_val.stdout
+    assert "Test" in res_val.stdout

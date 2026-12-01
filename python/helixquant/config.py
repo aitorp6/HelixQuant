@@ -431,6 +431,20 @@ class SensitivityModel(BaseModel):
     perturbation_pcts: list[float] = Field(default_factory=lambda: [-0.2, -0.1, 0.1, 0.2])
 
 
+class SyntheticValidationModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    bank_path: str | None = None
+    rank_hof_by_synthetic: bool = False
+
+    @model_validator(mode="after")
+    def _validate_synth(self) -> "SyntheticValidationModel":
+        if self.enabled and not self.bank_path:
+            raise ValueError("synthetic_validation.enabled is true but bank_path is not set")
+        return self
+
+
 class IslandSpecModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -510,6 +524,7 @@ class RunConfig(BaseModel):
     walk_forward: WalkForwardModel = Field(default_factory=WalkForwardModel)
     monte_carlo: MonteCarloModel = Field(default_factory=MonteCarloModel)
     sensitivity: SensitivityModel = Field(default_factory=SensitivityModel)
+    synthetic_validation: SyntheticValidationModel = Field(default_factory=SyntheticValidationModel)
     top_n_strategies: int = Field(default=5, ge=1, le=50)
     top_n_dedup_rules: bool = True
     top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)
@@ -690,6 +705,11 @@ def validate_run_config_environment(
         if not csv_path.is_file():
             raise FileNotFoundError(f"data.csv_path not found: {csv_path}")
         csv_info = engine.inspect_csv(str(csv_path), cfg.data.symbol)
+        if cfg.synthetic_validation.enabled and cfg.synthetic_validation.bank_path:
+            bank_p = Path(cfg.synthetic_validation.bank_path)
+            if not bank_p.is_file():
+                raise FileNotFoundError(f"synthetic_validation.bank_path not found: {bank_p}")
+            engine.inspect_synthetic_bank(str(bank_p))
 
     return {
         "experiment_name": cfg.experiment_name,

@@ -20,6 +20,7 @@ from helixquant.reporting.charts import (
     build_monthly_heatmap,
     build_pareto_chart,
     build_sensitivity_chart,
+    build_synthetic_validation_chart,
     build_top_strategies_comparison_chart,
     build_trade_diagnostics_chart,
 )
@@ -281,6 +282,38 @@ def _render_figs_html(
     return "".join(divs)
 
 
+def _synthetic_validation_table_html(synth_val: dict[str, Any] | None) -> str:
+    periods = (synth_val or {}).get("periods") or {}
+    if not periods:
+        return ""
+    rows_html = []
+    for label, entry in periods.items():
+        real = entry.get("real") or {}
+        syn = entry.get("synthetic") or {}
+        sn = syn.get("net_profit") or {}
+        ss = syn.get("sharpe") or {}
+        rows_html.append(
+            "<tr>"
+            f"<td><b>{html.escape(label)}</b></td>"
+            f"<td class='num'>${float(real.get('net_profit', 0.0)):,.2f}</td>"
+            f"<td class='num'>${float(sn.get('mean', 0.0)):,.2f}</td>"
+            f"<td class='num'>${float(sn.get('p25', 0.0)):,.0f} .. ${float(sn.get('p75', 0.0)):,.0f}</td>"
+            f"<td class='num'>{float(real.get('sharpe', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(ss.get('mean', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(syn.get('profitable_pct', 0.0)):.1f}%</td>"
+            "</tr>"
+        )
+    return (
+        "<div class='panel'>"
+        "<h3>Synthetic Curves Multi-Period Summary (Real vs. Synthetic Bank)</h3>"
+        "<table><thead><tr>"
+        "<th>Period</th><th>Real Net $</th><th>Synth Mean $</th><th>Synth P25..P75 $</th>"
+        "<th>Real Sharpe</th><th>Synth Mean Sharpe</th><th>Synth Profitable %</th>"
+        "</tr></thead>"
+        f"<tbody>{''.join(rows_html)}</tbody></table></div>"
+    )
+
+
 def _render_strategy_section_html(
     genome: dict[str, Any],
     splits_metrics: list[tuple[str, dict[str, Any] | None]],
@@ -293,6 +326,7 @@ def _render_strategy_section_html(
     plotly_state: dict[str, bool],
     title_prefix: str = "Selected Strategy",
     island_name: str | None = None,
+    synthetic_validation: dict[str, Any] | None = None,
 ) -> str:
     metrics_blocks = [
         _metric_cards_html(m, label)
@@ -341,10 +375,15 @@ def _render_strategy_section_html(
         sf = build_sensitivity_chart(sensitivity)
         if sf is not None:
             figs.append(sf)
+    if synthetic_validation:
+        svf = build_synthetic_validation_chart(synthetic_validation)
+        if svf is not None:
+            figs.append(svf)
 
     charts_html = _render_figs_html(figs, include_plotlyjs, plotly_state)
+    synth_table_html = _synthetic_validation_table_html(synthetic_validation)
     extreme_html = _extreme_trades_html(trades or [])
-    return metrics_panel + dir_table_html + rules_html + charts_html + extreme_html
+    return metrics_panel + dir_table_html + rules_html + synth_table_html + charts_html + extreme_html
 
 
 def build_html_report(
@@ -418,6 +457,7 @@ def build_html_report(
                 plotly_state=plotly_state,
                 title_prefix=f"Strategy #{rank}",
                 island_name=isl,
+                synthetic_validation=s.get("synthetic_validation"),
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
 

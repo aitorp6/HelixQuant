@@ -197,18 +197,37 @@ def run_experiment(
         "record_equity": True,
     }
 
+    synth_bank_path = (
+        cfg.synthetic_validation.bank_path
+        if cfg.synthetic_validation.enabled and cfg.synthetic_validation.bank_path
+        else None
+    )
+    hof_synth_scores: list[float] | None = None
+    if synth_bank_path and cfg.synthetic_validation.rank_hof_by_synthetic and hof:
+        s_start, s_end = val_range if val_range is not None else (train_s, train_e)
+        batch_res = engine.evaluate_batch_on_synthetic_bank(
+            synth_bank_path,
+            [c["genome"] for c in hof],
+            {**bt_record_cfg, "record_trades": False, "record_equity": False},
+            s_start,
+            s_end,
+        )
+        hof_synth_scores = [float(r["sharpe"]["mean"]) for r in batch_res]
+
     scored_candidates: list[tuple[float, dict[str, Any], dict[str, Any] | None]] = []
     if val_range is not None and hof:
         vs, ve = val_range
-        for cand in hof:
+        for idx_c, cand in enumerate(hof):
             v_res = engine.run_backtest(
                 cfg.data.csv_path, cand["genome"], bt_record_cfg, vs, ve, cfg.data.symbol
             )
             val_score = v_res["metrics"]["sharpe"] if v_res["metrics"]["total_trades"] >= 5 else -999.0
+            if hof_synth_scores is not None and val_score > -900.0:
+                val_score = 0.5 * val_score + 0.5 * hof_synth_scores[idx_c]
             scored_candidates.append((val_score, cand, v_res))
         scored_candidates.sort(key=lambda item: (item[0], item[1].get("fitness", 0.0)), reverse=True)
     else:
-        for cand in hof:
+        for idx_c, cand in enumerate(hof):
             corr_bt = None
             if cfg.top_n_max_correlation is not None and len(hof) > 1:
                 corr_bt = engine.run_backtest(
@@ -219,7 +238,14 @@ def run_experiment(
                     train_e,
                     cfg.data.symbol,
                 )
-            scored_candidates.append((cand.get("fitness", 0.0), cand, corr_bt))
+            score = (
+                hof_synth_scores[idx_c]
+                if hof_synth_scores is not None
+                else cand.get("fitness", 0.0)
+            )
+            scored_candidates.append((score, cand, corr_bt))
+        if hof_synth_scores is not None:
+            scored_candidates.sort(key=lambda item: (item[0], item[1].get("fitness", 0.0)), reverse=True)
 
     top_candidates = select_diverse_top_candidates(
         scored_candidates,
@@ -313,6 +339,36 @@ def run_experiment(
         if sens_res is not None:
             _save_json(strat_dir / "sensitivity.json", sens_res)
 
+        synth_val_res = None
+        if synth_bank_path is not None:
+            fast_bt = {**bt_record_cfg, "record_trades": False, "record_equity": False}
+            periods_map: dict[str, Any] = {
+                "IS (Train)": {
+                    "real": train_bt["metrics"],
+                    "synthetic": engine.evaluate_on_synthetic_bank(
+                        synth_bank_path, genome, fast_bt, train_s, train_e
+                    ),
+                }
+            }
+            if val_range is not None and val_bt is not None:
+                periods_map["OOS (Val)"] = {
+                    "real": val_bt["metrics"],
+                    "synthetic": engine.evaluate_on_synthetic_bank(
+                        synth_bank_path, genome, fast_bt, val_range[0], val_range[1]
+                    ),
+                }
+            periods_map["Test"] = {
+                "real": test_bt["metrics"],
+                "synthetic": engine.evaluate_on_synthetic_bank(
+                    synth_bank_path, genome, fast_bt, test_s, test_e
+                ),
+            }
+            synth_val_res = {
+                "bank_path": synth_bank_path,
+                "periods": periods_map,
+            }
+            _save_json(strat_dir / "synthetic_validation.json", synth_val_res)
+
         rank_strategy_name = sanitize_strategy_identifier(f"{run_dir.name}_rank_{rank_idx:02d}")
         rank_export_meta = {
             "strategy_name": rank_strategy_name,
@@ -342,6 +398,7 @@ def run_experiment(
                 "trades": all_trades,
                 "monte_carlo": mc_res,
                 "sensitivity": sens_res,
+                "synthetic_validation": synth_val_res,
             }
         )
         strategies_summary.append(
