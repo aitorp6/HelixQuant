@@ -178,3 +178,12 @@ Evaluates any saved strategy `genome.json` across **IS (Train), OOS (Val), and T
 ```bash
 helixquant validate-synthetic GENOME_PATH --bank BANK.hqsynth [--csv REAL.csv] [--instrument MNQ] [--train-pct 0.70] [--val-pct 0.20]
 ```
+
+**Example:**
+
+```bash
+helixquant validate-synthetic runs/<run_dir>/best_genome.json \
+  --bank data/local/synthetic/mnq_15m_50.hqsynth \
+  --instrument MNQ \
+  --train-pct 0.70 --val-pct 0.20
+```

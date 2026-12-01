@@ -81,3 +81,35 @@ HelixQuant includes a Rust-native synthetic OHLCV generator (`crates/genetic_cor
 1. Generate a reusable `.hqsynth` bank once with `helixquant generate-synthetic`.
 2. Evolve strategies on **real In-Sample (`Train`)** data (avoiding in-generation synthetic evaluation to prevent ~100× compute overhead and overfitting to generator artifacts).
 3. Validate evolved strategies across **IS (Train), OOS (Val), and Test** via `helixquant validate-synthetic` or by enabling `synthetic_validation:` in YAML, checking whether real `Test` performance aligns with the synthetic distribution (mean, median, P25–P75).
+
+### End-to-End Example
+
+```bash
+# 1. Generate a reusable bank of 50 synthetic curves (same time-of-day swaps, exact 0.25 tick)
+helixquant generate-synthetic data/MNQ_15min_2024_2026_sample.csv \
+  -o data/local/synthetic/mnq_15m_50.hqsynth \
+  --count 50 \
+  --keep 0.85 \
+  --mode same_time_of_day \
+  --tick-size 0.25 \
+  --seed 42
+
+# (Optional) Also export individual CSVs for visual inspection:
+#   add --export-csv data/local/synthetic/mnq_15m_csv/
+
+# 2. Validate any previously evolved strategy across IS, Val, and Test
+helixquant validate-synthetic runs/<run_dir>/best_genome.json \
+  --bank data/local/synthetic/mnq_15m_50.hqsynth \
+  --instrument MNQ \
+  --train-pct 0.70 \
+  --val-pct 0.20
+```
+
+To run synthetic validation automatically during `helixquant run` (and render Real vs. Synthetic boxplots in `report.html`), add this block to your YAML config:
+
+```yaml
+synthetic_validation:
+  enabled: true
+  bank_path: data/local/synthetic/mnq_15m_50.hqsynth
+  rank_hof_by_synthetic: true   # 50% Real Val Sharpe + 50% Synthetic Val Mean Sharpe (Test stays untouched)
+```
