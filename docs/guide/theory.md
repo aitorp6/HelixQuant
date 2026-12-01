@@ -98,10 +98,11 @@ Finding a strategy that looks great in-sample is easy; finding one that survives
 
 ```mermaid
 flowchart LR
-    T["Train (IS)<br/>Evolutionary Search"] --> V["Validation<br/>Rank Hall of Fame<br/>(Out-of-Sample Selection)"]
+    T["Train (IS)<br/>Evolutionary Search"] --> V["Validation + Synthetics<br/>Rank Hall of Fame<br/>(Gaussian-Center Selection)"]
     V --> H["Holdout Test<br/>Final Unseen Metrics"]
     H --> MC["Monte Carlo<br/>Path & Stress Risk"]
     H --> SN["Parameter Sensitivity<br/>Plateau vs. Spike"]
+    H --> SY["Synthetic Bank (.hqsynth)<br/>IS / Val / Test Distribution"]
 ```
 
 ### Why Train / Validation / Test?
@@ -117,6 +118,9 @@ Selecting the single highest-fitness strategy directly from **Train** creates **
   - **Permutation (`with_replacement: false`):** Reorders the exact historical trades to measure sequence risk (how bad Max Drawdown could have been if the same wins and losses arrived in a worse order).
   - **Bootstrap (`with_replacement: true`):** Resamples `N` trades with replacement—optionally adding `extra_slippage_ticks_max` and `trade_skip_prob`—to estimate confidence bands (`P5`–`P95`) and probability of ruin (`prob_ruin`).
 - **Parameter Sensitivity:** Perturbs indicator periods and SL/TP distances by `±10%` and `±20%`. Robust strategies sit on a **broad plateau** (`profitable_ratio` close to `1.0` and `sharpe_stability` near `1.0`); fragile over-optimized strategies sit on a narrow spike that collapses under small parameter shifts.
+- **Synthetic Market Data Validation (`.hqsynth`):** Evaluates strategies across an ensemble of statistically validated alternative OHLCV paths (passing Kolmogorov-Smirnov, return ACF, and squared-return ACF² gates, with `same_time_of_day` bar/volume swapping and exact tick rounding). Because synthetic curves preserve real market microstructure without replaying the exact historical path:
+  - During candidate selection (`rank_hof_by_synthetic: true`), HelixQuant can favor strategies whose real **Validation** metric sits near the **center of their synthetic bell curve** (`zscore`, `iqr`, `gaussian`, or `blend`) with a positive synthetic mean—filtering out single-path flukes while keeping **Test** untouched.
+  - Across **IS, Validation, and Test**, comparing real performance against the synthetic mean and `P25`–`P75` bands reveals whether an edge is structural rather than path-specific. See [Synthetic Market Data Validation](validation.md#synthetic-market-data-validation-hqsynth).
 
 ---
 
