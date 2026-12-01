@@ -444,7 +444,7 @@ class SyntheticValidationModel(BaseModel):
     require_is_center: bool = False
     strict_discard: bool = False
     retry_until_top_n: bool = False
-    max_seed_retries: int = Field(default=5, ge=0, le=50)
+    max_seed_retries: int = Field(default=5, ge=0, le=1000)
     min_val_trades: int = 5
     min_val_synth_pf_quantile: Literal["mean", "median", "p25", "p10"] | None = None
     min_val_synth_pf: float = 1.0
