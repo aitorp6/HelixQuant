@@ -656,82 +656,74 @@ def build_synthetic_validation_chart(synth_val: dict[str, Any]) -> go.Figure | N
     if not periods:
         return None
 
-    fig = make_subplots(
-        rows=1,
-        cols=2,
-        subplot_titles=("Net Profit ($): Real vs. Synthetic", "Sharpe Ratio: Real vs. Synthetic"),
-        horizontal_spacing=0.12,
-    )
-
-    real_net_x, real_net_y = [], []
-    real_sh_x, real_sh_y = [], []
-    for label, entry in periods.items():
-        syn = entry.get("synthetic") or {}
-        real = entry.get("real") or {}
-        nets = syn.get("per_curve_net_profit") or []
-        sharpes = syn.get("per_curve_sharpe") or []
-        if nets:
-            fig.add_trace(
-                go.Box(
-                    y=nets,
-                    name=label,
-                    marker_color="#1f77b4",
-                    boxmean=True,
-                    showlegend=False,
-                ),
-                row=1,
-                col=1,
-            )
-            real_net_x.append(label)
-            real_net_y.append(float(real.get("net_profit", 0.0)))
-        if sharpes:
-            fig.add_trace(
-                go.Box(
-                    y=sharpes,
-                    name=label,
-                    marker_color="#2ca02c",
-                    boxmean=True,
-                    showlegend=False,
-                ),
-                row=1,
-                col=2,
-            )
-            real_sh_x.append(label)
-            real_sh_y.append(float(real.get("sharpe", 0.0)))
-
-    if not real_net_x and not real_sh_x:
+    metric_specs = [
+        ("per_curve_net_profit", "net_profit", "Net Profit ($)", "#1f77b4"),
+        ("per_curve_sharpe", "sharpe", "Sharpe Ratio", "#2ca02c"),
+        ("per_curve_profit_factor", "profit_factor", "Profit Factor", "#9467bd"),
+        ("per_curve_max_drawdown_pct", "max_drawdown_pct", "Max Drawdown (%)", "#ff7f0e"),
+        ("per_curve_calmar", "calmar", "Calmar Ratio", "#17becf"),
+        ("per_curve_total_trades", "total_trades", "Total Trades", "#7f7f7f"),
+    ]
+    active_specs = [
+        spec
+        for spec in metric_specs
+        if any((entry.get("synthetic") or {}).get(spec[0]) for entry in periods.values())
+    ]
+    if not active_specs:
         return None
 
-    fig.add_trace(
-        go.Scatter(
-            x=real_net_x,
-            y=real_net_y,
-            mode="markers",
-            name="Real Strategy",
-            marker=dict(symbol="diamond", size=12, color="#d62728", line=dict(width=1.5, color="#111")),
-        ),
-        row=1,
-        col=1,
+    ncols = 3 if len(active_specs) >= 3 else len(active_specs)
+    nrows = (len(active_specs) + ncols - 1) // ncols
+    fig = make_subplots(
+        rows=nrows,
+        cols=ncols,
+        subplot_titles=[f"{spec[2]}: Real vs. Synthetic" for spec in active_specs],
+        horizontal_spacing=0.08,
+        vertical_spacing=0.14 if nrows > 1 else 0.1,
     )
-    fig.add_trace(
-        go.Scatter(
-            x=real_sh_x,
-            y=real_sh_y,
-            mode="markers",
-            name="Real Strategy",
-            marker=dict(symbol="diamond", size=12, color="#d62728", line=dict(width=1.5, color="#111")),
-            showlegend=False,
-        ),
-        row=1,
-        col=2,
-    )
+
+    for idx, (curve_key, real_key, _title, color) in enumerate(active_specs):
+        row = idx // ncols + 1
+        col = idx % ncols + 1
+        real_x, real_y = [], []
+        for label, entry in periods.items():
+            syn = entry.get("synthetic") or {}
+            real = entry.get("real") or {}
+            vals = syn.get(curve_key) or []
+            if vals:
+                fig.add_trace(
+                    go.Box(
+                        y=vals,
+                        name=label,
+                        marker_color=color,
+                        boxmean=True,
+                        showlegend=False,
+                    ),
+                    row=row,
+                    col=col,
+                )
+                real_x.append(label)
+                real_y.append(float(real.get(real_key, 0.0)))
+        if real_x:
+            fig.add_trace(
+                go.Scatter(
+                    x=real_x,
+                    y=real_y,
+                    mode="markers",
+                    name="Real Strategy",
+                    marker=dict(symbol="diamond", size=11, color="#d62728", line=dict(width=1.5, color="#111")),
+                    showlegend=(idx == 0),
+                ),
+                row=row,
+                col=col,
+            )
 
     period_tag = "IS / Val / Test" if "Test" in periods else "IS / Val"
     fig.update_layout(
-        title=dict(text=f"Multi-Period Synthetic Validation ({period_tag})", x=0.01, y=0.96),
+        title=dict(text=f"Multi-Period Synthetic Validation ({period_tag})", x=0.01, y=0.98 if nrows > 1 else 0.96),
         template="plotly_white",
-        height=420,
-        margin=dict(t=100, b=50),
-        legend=dict(orientation="h", x=1.0, xanchor="right", y=1.13, yanchor="bottom"),
+        height=700 if nrows > 1 else 420,
+        margin=dict(t=110, b=50),
+        legend=dict(orientation="h", x=1.0, xanchor="right", y=1.08 if nrows > 1 else 1.13, yanchor="bottom"),
     )
     return fig

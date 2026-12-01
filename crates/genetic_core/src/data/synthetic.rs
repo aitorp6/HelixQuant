@@ -727,6 +727,14 @@ pub struct SyntheticEvalResult {
     pub total_trades: SyntheticMetricSummary,
     pub per_curve_net_profit: Vec<f64>,
     pub per_curve_sharpe: Vec<f64>,
+    #[serde(default)]
+    pub per_curve_profit_factor: Vec<f64>,
+    #[serde(default)]
+    pub per_curve_max_drawdown_pct: Vec<f64>,
+    #[serde(default)]
+    pub per_curve_calmar: Vec<f64>,
+    #[serde(default)]
+    pub per_curve_total_trades: Vec<f64>,
 }
 
 fn summarize_values(vals: &[f64]) -> SyntheticMetricSummary {
@@ -841,6 +849,10 @@ pub fn evaluate_genome_on_bank(
         total_trades: summarize_values(&trades),
         per_curve_net_profit: net_profits,
         per_curve_sharpe: sharpes,
+        per_curve_profit_factor: pfs,
+        per_curve_max_drawdown_pct: dds,
+        per_curve_calmar: calmars,
+        per_curve_total_trades: trades,
     })
 }
 

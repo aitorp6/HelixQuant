@@ -781,6 +781,10 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
     assert abs(ss_synth["profitable_pct"] - val_synth["profitable_pct"]) < 1e-9
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Multi-Period Synthetic Validation" in html_text
+    assert "Profit Factor: Real vs. Synthetic" in html_text
+    assert "Max Drawdown (%): Real vs. Synthetic" in html_text
+    assert "Calmar Ratio: Real vs. Synthetic" in html_text
+    assert "Total Trades: Real vs. Synthetic" in html_text
 
     res_val = cli_runner.invoke(
         app,
