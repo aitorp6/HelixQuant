@@ -153,6 +153,8 @@ def test_synthetic_validation_config_options():
         max_zscore_is=1.75,
         require_is_center=True,
         strict_discard=True,
+        retry_until_top_n=True,
+        max_seed_retries=3,
         min_val_trades=10,
     )
     assert sv.ranking_mode == "zscore"
@@ -161,6 +163,8 @@ def test_synthetic_validation_config_options():
     assert sv.max_zscore_is == 1.75
     assert sv.require_is_center is True
     assert sv.strict_discard is True
+    assert sv.retry_until_top_n is True
+    assert sv.max_seed_retries == 3
 
     with pytest.raises(ValueError, match="bank_path"):
         SyntheticValidationModel(enabled=True)

@@ -13,7 +13,7 @@ import numpy as np
 import yaml
 
 from helixquant import engine
-from helixquant.config import RunConfig
+from helixquant.config import RunConfig, generate_random_seed
 from helixquant.exporters import export_strategy, sanitize_strategy_identifier
 from helixquant.reporting import build_html_report
 from helixquant.reporting.stats import compute_direction_stats
@@ -187,68 +187,18 @@ def score_synthetic_candidate(
     return (2, 0.5 * real_val + 0.5 * mean)
 
 
-def run_experiment(
+def _rank_hof_candidates(
     cfg: RunConfig,
-    on_generation: Callable[[dict[str, Any]], None] | None = None,
-) -> Path:
-    cfg = cfg.resolve_seeds()
-    run_dir = _make_run_dir(cfg)
-
-    inst = cfg.resolve_instrument()
-    splits = engine.split_dataset_indices(
-        cfg.data.csv_path, cfg.data.train_pct, cfg.data.val_pct, cfg.data.symbol
-    )
-    train_s, train_e = splits["train"]
-    val_range = splits.get("val")
-    test_s, test_e = splits["test"]
-
-    evo_dict = cfg.to_rust_evolution_dict()
-    evo_res = engine.run_evolution(
-        cfg.data.csv_path,
-        evo_dict,
-        start_idx=train_s,
-        end_idx=train_e,
-        symbol=cfg.data.symbol,
-        on_generation=on_generation,
-    )
-
-    history = evo_res["history"]
-    hof = evo_res["hall_of_fame"]
-    pareto = evo_res["pareto_front"]
-    _ensure_run_dir(run_dir, cfg)
-    _save_json(run_dir / "hall_of_fame.json", hof)
-    _save_json(run_dir / "pareto_front.json", pareto)
-
-    if history:
-        flat_rows = []
-        for row in history:
-            flat = {k: v for k, v in row.items() if k != "island_stats"}
-            for ist in row.get("island_stats") or []:
-                flat[f"island_{ist['name']}_fit"] = ist["best_fitness"]
-            flat_rows.append(flat)
-        with (run_dir / "history.csv").open("w", newline="", encoding="utf-8") as f:
-            writer = csv.DictWriter(f, fieldnames=list(flat_rows[0].keys()))
-            writer.writeheader()
-            writer.writerows(flat_rows)
-
-    # Rank Hall of Fame candidates (by Validation Sharpe when val split exists, else Train fitness)
-    bt_record_cfg = {
-        "instrument": inst.model_dump(),
-        "initial_capital": cfg.backtest.initial_capital,
-        "contracts": cfg.backtest.contracts,
-        "warmup_bars": cfg.backtest.warmup_bars,
-        "record_trades": True,
-        "record_equity": True,
-    }
-
-    synth_bank_path = (
-        cfg.synthetic_validation.bank_path
-        if cfg.synthetic_validation.enabled and cfg.synthetic_validation.bank_path
-        else None
-    )
+    hof: list[dict[str, Any]],
+    bt_record_cfg: dict[str, Any],
+    train_s: int,
+    train_e: int,
+    val_range: tuple[int, int] | None,
+    synth_bank_path: str | None,
+) -> tuple[list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]], int, bool]:
+    sv_cfg = cfg.synthetic_validation
     hof_synth_results: list[dict[str, Any]] | None = None
     hof_is_synth_results: list[dict[str, Any]] | None = None
-    sv_cfg = cfg.synthetic_validation
     if synth_bank_path and sv_cfg.rank_hof_by_synthetic and hof:
         fast_eval_bt = {**bt_record_cfg, "record_trades": False, "record_equity": False}
         s_start, s_end = val_range if val_range is not None else (train_s, train_e)
@@ -268,7 +218,6 @@ def run_experiment(
                 train_e,
             )
 
-    scored_candidates: list[tuple[float, dict[str, Any], dict[str, Any] | None]] = []
     ranked_rows: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
     required_tier = 2
     if val_range is not None and hof:
@@ -340,19 +289,146 @@ def run_experiment(
         if hof_synth_results is not None:
             ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
 
-    if hof_synth_results is not None and sv_cfg.strict_discard and ranked_rows:
-        passing = [r for r in ranked_rows if r[0] >= required_tier]
-        ranked_rows = passing if passing else [ranked_rows[0]]
+    return ranked_rows, required_tier, (hof_synth_results is not None)
 
-    scored_candidates = [(r[1], r[3], r[4]) for r in ranked_rows]
 
-    top_candidates = select_diverse_top_candidates(
-        scored_candidates,
-        top_n=cfg.top_n_strategies,
-        initial_capital=cfg.backtest.initial_capital,
-        dedup_rules=cfg.top_n_dedup_rules,
-        max_correlation=cfg.top_n_max_correlation,
+def run_experiment(
+    cfg: RunConfig,
+    on_generation: Callable[[dict[str, Any]], None] | None = None,
+    on_retry: Callable[[int, int, int, int, int], None] | None = None,
+) -> Path:
+    cfg = cfg.resolve_seeds()
+    run_dir = _make_run_dir(cfg)
+
+    inst = cfg.resolve_instrument()
+    splits = engine.split_dataset_indices(
+        cfg.data.csv_path, cfg.data.train_pct, cfg.data.val_pct, cfg.data.symbol
     )
+    train_s, train_e = splits["train"]
+    val_range = splits.get("val")
+    test_s, test_e = splits["test"]
+
+    bt_record_cfg = {
+        "instrument": inst.model_dump(),
+        "initial_capital": cfg.backtest.initial_capital,
+        "contracts": cfg.backtest.contracts,
+        "warmup_bars": cfg.backtest.warmup_bars,
+        "record_trades": True,
+        "record_equity": True,
+    }
+
+    sv_cfg = cfg.synthetic_validation
+    synth_bank_path = (
+        sv_cfg.bank_path if sv_cfg.enabled and sv_cfg.bank_path else None
+    )
+    can_retry = bool(
+        sv_cfg.retry_until_top_n
+        and synth_bank_path
+        and sv_cfg.rank_hof_by_synthetic
+        and sv_cfg.max_seed_retries > 0
+    )
+    max_attempts = (1 + sv_cfg.max_seed_retries) if can_retry else 1
+
+    passing_pool: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
+    best_fallback: tuple[int, float, float, dict[str, Any], dict[str, Any] | None] | None = None
+    seeds_tried: list[int] = []
+    total_evaluations = 0
+    history: list[dict[str, Any]] = []
+    hof: list[dict[str, Any]] = []
+    pareto: list[dict[str, Any]] = []
+    last_ranked_rows: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
+    required_tier = 2
+    using_synth = False
+    top_candidates: list[tuple[float, dict[str, Any], dict[str, Any] | None]] = []
+
+    for attempt in range(max_attempts):
+        if attempt == 0:
+            attempt_cfg = cfg
+            attempt_seed = int(cfg.evolution.seed or 1)
+        else:
+            attempt_seed = generate_random_seed()
+            attempt_cfg = cfg.model_copy(deep=True)
+            attempt_cfg.evolution.seed = attempt_seed
+            if on_retry is not None:
+                on_retry(attempt, sv_cfg.max_seed_retries, len(top_candidates), cfg.top_n_strategies, attempt_seed)
+
+        seeds_tried.append(attempt_seed)
+        evo_res = engine.run_evolution(
+            attempt_cfg.data.csv_path,
+            attempt_cfg.to_rust_evolution_dict(),
+            start_idx=train_s,
+            end_idx=train_e,
+            symbol=attempt_cfg.data.symbol,
+            on_generation=on_generation,
+        )
+        total_evaluations += int(evo_res["total_evaluations"])
+        history = evo_res["history"]
+        hof = evo_res["hall_of_fame"]
+        pareto = evo_res["pareto_front"]
+
+        ranked_rows, required_tier, using_synth = _rank_hof_candidates(
+            attempt_cfg,
+            hof,
+            bt_record_cfg,
+            train_s,
+            train_e,
+            val_range,
+            synth_bank_path,
+        )
+        last_ranked_rows = ranked_rows
+        if ranked_rows:
+            cand_top = ranked_rows[0]
+            if best_fallback is None or (cand_top[0], cand_top[1], cand_top[2]) > (
+                best_fallback[0],
+                best_fallback[1],
+                best_fallback[2],
+            ):
+                best_fallback = cand_top
+
+        if using_synth:
+            passing_pool.extend(r for r in ranked_rows if r[0] >= required_tier)
+            passing_sorted = sorted(passing_pool, key=lambda r: (r[0], r[1], r[2]), reverse=True)
+            top_candidates = select_diverse_top_candidates(
+                [(r[1], r[3], r[4]) for r in passing_sorted],
+                top_n=cfg.top_n_strategies,
+                initial_capital=cfg.backtest.initial_capital,
+                dedup_rules=cfg.top_n_dedup_rules,
+                max_correlation=cfg.top_n_max_correlation,
+            )
+            if not can_retry or len(top_candidates) >= cfg.top_n_strategies:
+                break
+        else:
+            break
+
+    _ensure_run_dir(run_dir, cfg)
+    _save_json(run_dir / "hall_of_fame.json", hof)
+    _save_json(run_dir / "pareto_front.json", pareto)
+
+    if history:
+        flat_rows = []
+        for row in history:
+            flat = {k: v for k, v in row.items() if k != "island_stats"}
+            for ist in row.get("island_stats") or []:
+                flat[f"island_{ist['name']}_fit"] = ist["best_fitness"]
+            flat_rows.append(flat)
+        with (run_dir / "history.csv").open("w", newline="", encoding="utf-8") as f:
+            writer = csv.DictWriter(f, fieldnames=list(flat_rows[0].keys()))
+            writer.writeheader()
+            writer.writerows(flat_rows)
+
+    synthetic_fallback_used = False
+    if using_synth and sv_cfg.strict_discard:
+        if not top_candidates and best_fallback is not None:
+            top_candidates = [(best_fallback[1], best_fallback[3], best_fallback[4])]
+            synthetic_fallback_used = True
+    elif not top_candidates:
+        top_candidates = select_diverse_top_candidates(
+            [(r[1], r[3], r[4]) for r in last_ranked_rows],
+            top_n=cfg.top_n_strategies,
+            initial_capital=cfg.backtest.initial_capital,
+            dedup_rules=cfg.top_n_dedup_rules,
+            max_correlation=cfg.top_n_max_correlation,
+        )
 
     def _build_eq_segments(
         train_bt: dict[str, Any],
@@ -567,7 +643,9 @@ def run_experiment(
         "monte_carlo_seed": cfg.monte_carlo.seed,
         "instrument": inst.model_dump(),
         "splits": splits,
-        "total_evaluations": evo_res["total_evaluations"],
+        "total_evaluations": total_evaluations,
+        "seeds_tried": seeds_tried,
+        "synthetic_fallback_used": synthetic_fallback_used,
         "top_n_strategies": len(top_strategies),
         "best_island": primary.get("island_name"),
         "show_oos": cfg.reporting.show_oos,

@@ -915,3 +915,80 @@ def test_oos_lockbox_reveal_and_verify_methodology(tmp_path: Path, monkeypatch):
     assert "oos_sharpe" in verdict
     assert "oos_net_profit" in verdict
     assert verdict["lower_ranks_oos_sharpe"] is not None
+
+
+def test_synthetic_retry_until_top_n_fallback(tmp_path: Path):
+    from helixquant import engine as hq_engine
+    from helixquant.config import (
+        DataConfig,
+        EvolutionModel,
+        MonteCarloModel,
+        RunConfig,
+        SensitivityModel,
+        SyntheticValidationModel,
+    )
+    from helixquant.runner import run_experiment
+
+    src = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
+    mini_csv = tmp_path / "mini.csv"
+    with src.open("r", encoding="utf-8") as fin, mini_csv.open("w", encoding="utf-8") as fout:
+        for i, line in enumerate(fin):
+            if i >= 2001:
+                break
+            fout.write(line)
+
+    bank_file = tmp_path / "mini.hqsynth"
+    res_gen = CliRunner().invoke(
+        app,
+        [
+            "generate-synthetic",
+            str(mini_csv),
+            "-o",
+            str(bank_file),
+            "-n",
+            "3",
+            "--keep",
+            "0.85",
+            "--mode",
+            "same_time_of_day",
+            "--tick-size",
+            "0.25",
+            "--seed",
+            "99",
+        ],
+    )
+    assert res_gen.exit_code == 0, res_gen.stdout
+
+    retries_seen: list[tuple[int, int]] = []
+    cfg = RunConfig(
+        experiment_name="retry_fallback",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(mini_csv), train_pct=0.6, val_pct=0.2),
+        evolution=EvolutionModel(population_size=8, generations=2, elite_count=1, hall_of_fame_size=3, seed=42),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        synthetic_validation=SyntheticValidationModel(
+            enabled=True,
+            bank_path=str(bank_file),
+            rank_hof_by_synthetic=True,
+            strict_discard=True,
+            retry_until_top_n=True,
+            max_seed_retries=2,
+            min_val_trades=99999,
+        ),
+        top_n_strategies=3,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(
+        cfg,
+        on_retry=lambda att, max_r, _f, _t, _s: retries_seen.append((att, max_r)),
+    )
+    assert retries_seen == [(1, 2), (2, 2)]
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert len(summary["seeds_tried"]) == 3
+    assert summary["synthetic_fallback_used"] is True
+    assert summary["top_n_strategies"] == 1
+    html_text = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Strict Synthetic Filter Fallback" in html_text

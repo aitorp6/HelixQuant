@@ -118,6 +118,8 @@ synthetic_validation:
   require_is_center: false      # If true, also require IS (Train) to pass the same synthetic center gate
   max_zscore_is: 1.5            # Optional wider z-score margin for IS (defaults to max_zscore)
   strict_discard: false         # If true, discard non-passing HoF candidates even if < top_n_strategies remain
+  retry_until_top_n: false      # If true, re-run evolution with new random seeds until top_n_strategies are filled
+  max_seed_retries: 5           # Maximum extra random-seed runs when retry_until_top_n is true
   min_val_trades: 5             # Minimum Validation trades required
 ```
 
@@ -133,3 +135,5 @@ All modes first enforce a **quality gate** on Validation: `total_trades >= min_v
 | `blend` | $0.5 \cdot \text{real} + 0.5 \cdot \mu_{\text{synth}}$ | Simple 50/50 average of real Validation metric and synthetic Validation mean. |
 
 In all modes, the **Test** split remains untouched during evolution and ranking.
+
+- **`retry_until_top_n: true`** (with `max_seed_retries: 5`): When `rank_hof_by_synthetic: true` and an evolution run yields fewer than `top_n_strategies` passing (and deduplicated/uncorrelated) strategies, HelixQuant automatically launches additional evolution runs with fresh random seeds, **accumulating** passing strategies into a shared pool until `top_n_strategies` is filled or `max_seed_retries` is reached. If zero candidates pass after all retries under `strict_discard: true`, HelixQuant returns the single best fallback candidate with an explicit warning in the CLI and HTML report.

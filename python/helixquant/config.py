@@ -443,6 +443,8 @@ class SyntheticValidationModel(BaseModel):
     max_zscore_is: float | None = None
     require_is_center: bool = False
     strict_discard: bool = False
+    retry_until_top_n: bool = False
+    max_seed_retries: int = Field(default=5, ge=0, le=50)
     min_val_trades: int = 5
 
     @model_validator(mode="after")

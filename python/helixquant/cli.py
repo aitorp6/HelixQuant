@@ -415,7 +415,14 @@ def run(
                 description=f"Gen {stats['generation']+1}/{cfg.evolution.generations} | Fit={stats['best_fitness']:.3f} | Sharpe={stats['best_sharpe']:.2f} | Trades={stats['best_trades']}",
             )
 
-        run_dir = run_experiment(cfg, on_generation=_on_gen)
+        def _on_retry(attempt: int, max_retries: int, found: int, target: int, new_seed: int) -> None:
+            progress.console.print(
+                f"[yellow]Retry {attempt}/{max_retries}:[/yellow] {found}/{target} passing strategies — "
+                f"running fresh seed {new_seed}..."
+            )
+            progress.reset(task_id, total=cfg.evolution.generations)
+
+        run_dir = run_experiment(cfg, on_generation=_on_gen, on_retry=_on_retry)
 
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     strat_sum_path = run_dir / "strategies_summary.json"
@@ -426,6 +433,14 @@ def run(
     )
     console.print(f"[green]Experiment completed:[/green] {run_dir}")
     console.print(f"HTML Report: {run_dir / 'report.html'}")
+    seeds_tried = summary.get("seeds_tried") or []
+    if len(seeds_tried) > 1:
+        console.print(f"[cyan]Seeds tried:[/cyan] {len(seeds_tried)} ({seeds_tried})")
+    if summary.get("synthetic_fallback_used"):
+        console.print(
+            f"[yellow]Warning: 0 candidates passed all strict synthetic filters across "
+            f"{len(seeds_tried) or 1} seed(s); showing best fallback candidate.[/yellow]"
+        )
 
     if strat_rows:
         has_val = any(r.get("val_metrics") for r in strat_rows)

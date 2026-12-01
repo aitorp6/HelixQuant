@@ -602,6 +602,13 @@ def build_html_report(
             'Test (Out-of-Sample) metrics, equity, and trades are hidden to prevent selection bias. '
             'Use <code>helixquant report &lt;run_dir&gt; --reveal-oos</code> only after finalizing your selection.</div>'
         )
+    if summary.get("synthetic_fallback_used"):
+        n_seeds = len(summary.get("seeds_tried") or []) or 1
+        lockbox_banner += (
+            f'<div class="banner banner-oos">⚠️ <b>Strict Synthetic Filter Fallback:</b> '
+            f'0 candidates passed all synthetic center gates across {n_seeds} seed(s); '
+            f'showing the best fallback candidate.</div>'
+        )
 
     title = html.escape(str(summary.get("experiment_name", "HelixQuant Report")))
     return f"""<!DOCTYPE html>
