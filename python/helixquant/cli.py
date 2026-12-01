@@ -24,7 +24,7 @@ from helixquant.exporters import (
     list_exporters,
     sanitize_strategy_identifier,
 )
-from helixquant.reporting import build_html_report
+from helixquant.reporting import build_html_report, build_synthetic_comparison_html
 from helixquant.runner import (
     aggregate_methodology_runs,
     run_experiment,
@@ -749,6 +749,105 @@ def validate_synthetic(
             f"{synth_res['profitable_pct']:.1f}%",
         )
     console.print(table)
+
+
+@app.command("compare-synthetic")
+def compare_synthetic(
+    bank_path: Path = typer.Argument(..., help="Path to .hqsynth binary bank file"),
+    curves: str = typer.Option(
+        "1,2,3",
+        "--curves",
+        "-c",
+        help="Comma-separated 1-based synthetic curve indices to compare (e.g. '1,2,3').",
+    ),
+    csv_path: Path | None = typer.Option(
+        None,
+        "--csv",
+        help="Original OHLCV CSV path (defaults to source_csv recorded in the .hqsynth bank).",
+    ),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Output HTML dashboard path (defaults to <bank_stem>_compare.html).",
+    ),
+    zoom_bars: int = typer.Option(
+        300,
+        "--zoom-bars",
+        min=20,
+        help="Number of trailing bars to display in the zoomed-in price and volume charts.",
+    ),
+    max_points: int = typer.Option(
+        5000,
+        "--max-points",
+        min=200,
+        help="Max downsampled points for full-series overview charts.",
+    ),
+) -> None:
+    """Compare one or more .hqsynth curves against the original CSV (Close, Volume, KS, ACF, ACF²)."""
+    meta = engine.inspect_synthetic_bank(str(bank_path))
+    real_csv = str(csv_path) if csv_path is not None else meta.get("source_csv")
+    if not real_csv or not Path(real_csv).exists():
+        console.print(f"[red]Source CSV not found:[/red] {real_csv}. Pass --csv <path>.")
+        raise typer.Exit(code=1)
+
+    parsed_indices: list[int] = []
+    for part in curves.split(","):
+        p = part.strip()
+        if p:
+            try:
+                parsed_indices.append(int(p))
+            except ValueError:
+                console.print(f"[red]Invalid curve index:[/red] {p}")
+                raise typer.Exit(code=1)
+    if not parsed_indices:
+        parsed_indices = [1]
+
+    cmp_data = engine.compare_synthetic_bank(
+        str(bank_path),
+        real_csv,
+        curve_indices=parsed_indices,
+        max_overview_points=max_points,
+        zoom_bars=zoom_bars,
+    )
+
+    tbl = Table(
+        title=f"Synthetic Bank Diagnostics ({meta.get('symbol', '')} | {meta.get('rows', 0):,} bars | mode={meta.get('swap_mode', '')})"
+    )
+    tbl.add_column("Series", no_wrap=True)
+    tbl.add_column("Attempts", justify="right")
+    tbl.add_column("KS D", justify="right")
+    tbl.add_column("ACF Max Diff", justify="right")
+    tbl.add_column("ACF² Max Diff", justify="right")
+    tbl.add_column("Close Start -> End", justify="right")
+    tbl.add_column("Mean Volume", justify="right")
+
+    tbl.add_row(
+        "Original",
+        "-",
+        "0.00000",
+        "0.00000",
+        "0.00000",
+        f"{cmp_data['real_close_start']:,.2f} -> {cmp_data['real_close_end']:,.2f}",
+        f"{cmp_data['real_volume_mean']:,.1f}",
+    )
+    for c in cmp_data.get("curves") or []:
+        tbl.add_row(
+            f"Synthetic #{c['curve_index']}",
+            str(c["attempts"]),
+            f"{c['ks_d']:.5f}",
+            f"{c['acf_max_diff']:.5f}",
+            f"{c['acf_sq_max_diff']:.5f}",
+            f"{c['close_start']:,.2f} -> {c['close_end']:,.2f}",
+            f"{c['volume_mean']:,.1f}",
+        )
+    console.print(tbl)
+
+    out_path = output if output is not None else bank_path.with_name(f"{bank_path.stem}_compare.html")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    html_str = build_synthetic_comparison_html(cmp_data, include_plotlyjs=True)
+    out_path.write_text(html_str, encoding="utf-8")
+    console.print(f"[green]Synthetic comparison dashboard saved:[/green] {out_path}")
 
 
 @app.command("verify-methodology")

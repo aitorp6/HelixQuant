@@ -7,7 +7,7 @@ use rayon::prelude::*;
 use rustc_hash::FxHashMap;
 use serde::{Deserialize, Serialize};
 use std::fs::File;
-use std::io::{BufReader, BufWriter, Read, Write};
+use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 pub const KS_P: f64 = 0.95;
@@ -856,6 +856,180 @@ pub fn evaluate_genome_on_bank(
     })
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyntheticCurveCompare {
+    pub curve_index: usize,
+    pub attempts: usize,
+    pub ks_d: f64,
+    pub acf_max_diff: f64,
+    pub acf_sq_max_diff: f64,
+    pub close_start: f64,
+    pub close_end: f64,
+    pub volume_mean: f64,
+    pub close: Vec<f64>,
+    pub volume: Vec<f64>,
+    pub zoom_close: Vec<f64>,
+    pub zoom_volume: Vec<f64>,
+    pub acf: Vec<f64>,
+    pub acf_sq: Vec<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyntheticBankCompare {
+    pub meta: SyntheticBankMeta,
+    pub downsample_step: usize,
+    pub timestamps: Vec<i64>,
+    pub zoom_timestamps: Vec<i64>,
+    pub real_close_start: f64,
+    pub real_close_end: f64,
+    pub real_volume_mean: f64,
+    pub real_close: Vec<f64>,
+    pub real_volume: Vec<f64>,
+    pub real_zoom_close: Vec<f64>,
+    pub real_zoom_volume: Vec<f64>,
+    pub real_acf: Vec<f64>,
+    pub real_acf_sq: Vec<f64>,
+    pub curves: Vec<SyntheticCurveCompare>,
+}
+
+fn downsample_slice<T: Copy>(src: &[T], step: usize) -> Vec<T> {
+    let s = step.max(1);
+    src.iter().step_by(s).copied().collect()
+}
+
+/// Extract selected synthetic curves (`1-based` indices) from a `.hqsynth` bank alongside the
+/// original dataset and exact KS / ACF / ACF² diagnostics.
+pub fn compare_synthetic_bank<P: AsRef<Path>>(
+    bank_path: P,
+    real_data: &MarketData,
+    curve_indices: &[usize],
+    max_overview_points: usize,
+    zoom_bars: usize,
+) -> Result<SyntheticBankCompare> {
+    let file = File::open(bank_path)?;
+    let mut r = BufReader::new(file);
+    let mut magic = [0u8; 8];
+    r.read_exact(&mut magic)?;
+    if &magic != HQSYNTH_MAGIC {
+        return Err(GeneticError::InvalidData(
+            "Invalid .hqsynth magic header".to_string(),
+        ));
+    }
+    let mut len_buf = [0u8; 4];
+    r.read_exact(&mut len_buf)?;
+    let header_len = u32::from_le_bytes(len_buf) as usize;
+    let mut header_bytes = vec![0u8; header_len];
+    r.read_exact(&mut header_bytes)?;
+    let meta: SyntheticBankMeta = serde_json::from_slice(&header_bytes)?;
+
+    let rows = meta.rows;
+    if real_data.len() != rows {
+        return Err(GeneticError::InvalidData(format!(
+            "Row count mismatch: CSV has {} rows, .hqsynth bank has {}",
+            real_data.len(),
+            rows
+        )));
+    }
+
+    let mut ts_buf = vec![0u8; rows * 8];
+    r.read_exact(&mut ts_buf)?;
+    let timestamps_full: Vec<i64> = ts_buf
+        .chunks_exact(8)
+        .map(|c| i64::from_le_bytes(c.try_into().unwrap()))
+        .collect();
+    // Skip day_index (u32), minutes_of_day (u16), day_of_week (u8)
+    r.seek(SeekFrom::Current((rows * (4 + 2 + 1)) as i64))?;
+
+    let mut requested: Vec<usize> = curve_indices
+        .iter()
+        .copied()
+        .filter(|&idx| idx >= 1 && idx <= meta.count)
+        .collect();
+    if requested.is_empty() {
+        requested = (1..=meta.count.min(3)).collect();
+    }
+    requested.sort_unstable();
+    requested.dedup();
+
+    let step = (rows / max_overview_points.max(200)).max(1);
+    let z_bars = zoom_bars.min(rows);
+    let z_start = rows - z_bars;
+
+    let real_ret = log_returns(&real_data.close);
+    let real_ret_sq: Vec<f64> = real_ret.iter().map(|v| v * v).collect();
+    let mut real_ret_sorted = real_ret.clone();
+    real_ret_sorted.sort_by(|a, b| a.total_cmp(b));
+    let real_acf = acf(&real_ret, LAGS);
+    let real_acf_sq = acf(&real_ret_sq, LAGS);
+
+    let mut curves_out = Vec::with_capacity(requested.len());
+    let mut req_pos = 0usize;
+    for k in 1..=meta.count {
+        if req_pos < requested.len() && requested[req_pos] == k {
+            // Skip open, high, low
+            r.seek(SeekFrom::Current((rows * 3 * 8) as i64))?;
+            let syn_close = read_f64_vec(&mut r, rows)?;
+            let syn_vol = read_f64_vec(&mut r, rows)?;
+
+            let syn_ret = log_returns(&syn_close);
+            let syn_ret_sq: Vec<f64> = syn_ret.iter().map(|v| v * v).collect();
+            let ks_d = ks_d_presorted(&real_ret_sorted, &syn_ret);
+            let syn_acf = acf(&syn_ret, LAGS);
+            let syn_acf_sq = acf(&syn_ret_sq, LAGS);
+            let acf_max_diff = real_acf
+                .iter()
+                .zip(syn_acf.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f64, f64::max);
+            let acf_sq_max_diff = real_acf_sq
+                .iter()
+                .zip(syn_acf_sq.iter())
+                .map(|(a, b)| (a - b).abs())
+                .fold(0.0_f64, f64::max);
+
+            curves_out.push(SyntheticCurveCompare {
+                curve_index: k,
+                attempts: meta.attempts.get(k - 1).copied().unwrap_or(1),
+                ks_d,
+                acf_max_diff,
+                acf_sq_max_diff,
+                close_start: syn_close.first().copied().unwrap_or(0.0),
+                close_end: syn_close.last().copied().unwrap_or(0.0),
+                volume_mean: syn_vol.iter().sum::<f64>() / (rows.max(1) as f64),
+                close: downsample_slice(&syn_close, step),
+                volume: downsample_slice(&syn_vol, step),
+                zoom_close: syn_close[z_start..].to_vec(),
+                zoom_volume: syn_vol[z_start..].to_vec(),
+                acf: syn_acf,
+                acf_sq: syn_acf_sq,
+            });
+            req_pos += 1;
+            if req_pos >= requested.len() {
+                break;
+            }
+        } else {
+            r.seek(SeekFrom::Current((rows * 5 * 8) as i64))?;
+        }
+    }
+
+    Ok(SyntheticBankCompare {
+        meta,
+        downsample_step: step,
+        timestamps: downsample_slice(&timestamps_full, step),
+        zoom_timestamps: timestamps_full[z_start..].to_vec(),
+        real_close_start: real_data.close.first().copied().unwrap_or(0.0),
+        real_close_end: real_data.close.last().copied().unwrap_or(0.0),
+        real_volume_mean: real_data.volume.iter().sum::<f64>() / (rows.max(1) as f64),
+        real_close: downsample_slice(&real_data.close, step),
+        real_volume: downsample_slice(&real_data.volume, step),
+        real_zoom_close: real_data.close[z_start..].to_vec(),
+        real_zoom_volume: real_data.volume[z_start..].to_vec(),
+        real_acf,
+        real_acf_sq,
+        curves: curves_out,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1092,6 +1266,13 @@ mod tests {
         assert_eq!(eval.count, 3);
         assert_eq!(eval.per_curve_net_profit.len(), 3);
         assert!(eval.sharpe.mean.is_finite());
+
+        let cmp = compare_synthetic_bank(&bank_path, &md, &[1, 3], 200, 50).unwrap();
+        assert_eq!(cmp.curves.len(), 2);
+        assert_eq!(cmp.curves[0].curve_index, 1);
+        assert_eq!(cmp.curves[1].curve_index, 3);
+        assert!(cmp.curves[0].ks_d <= 0.10);
+        assert_eq!(cmp.curves[0].zoom_volume.len(), 50);
 
         let _ = std::fs::remove_file(&bank_path);
         let _ = std::fs::remove_file(&csv_out);

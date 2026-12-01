@@ -727,3 +727,200 @@ def build_synthetic_validation_chart(synth_val: dict[str, Any]) -> go.Figure | N
         legend=dict(orientation="h", x=1.0, xanchor="right", y=1.08 if nrows > 1 else 1.13, yanchor="bottom"),
     )
     return fig
+
+
+def build_synthetic_bank_comparison_chart(compare_data: dict[str, Any]) -> go.Figure | None:
+    curves = compare_data.get("curves") or []
+    if not curves:
+        return None
+    meta = compare_data.get("meta") or {}
+    ts_full = [
+        datetime.fromtimestamp(int(t), tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+        for t in (compare_data.get("timestamps") or [])
+    ]
+    ts_zoom = [
+        datetime.fromtimestamp(int(t), tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+        for t in (compare_data.get("zoom_timestamps") or [])
+    ]
+    palette = ["#ff7f0e", "#2ca02c", "#d62728", "#9467bd", "#8c564b", "#e377c2", "#17becf", "#bcbd22"]
+
+    fig = make_subplots(
+        rows=4,
+        cols=2,
+        specs=[
+            [{"colspan": 2}, None],
+            [{"colspan": 2}, None],
+            [{}, {}],
+            [{}, {}],
+        ],
+        subplot_titles=(
+            "Full Series Close Price: Original vs. Synthetic Curves",
+            f"Zoomed-In Last {len(ts_zoom)} Bars Close Price",
+            "Volume vs. Time (Full Series)",
+            f"Volume vs. Time (Last {len(ts_zoom)} Bars)",
+            "Log-Returns Autocorrelation ACF(1..20)",
+            "Squared Returns (Volatility Clustering) ACF²(1..20)",
+        ),
+        vertical_spacing=0.08,
+        horizontal_spacing=0.08,
+    )
+
+    # Real traces
+    fig.add_trace(
+        go.Scatter(
+            x=ts_full,
+            y=compare_data.get("real_close") or [],
+            name="Original",
+            legendgroup="Original",
+            line=dict(color="#1f77b4", width=2.0),
+        ),
+        row=1,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=ts_zoom,
+            y=compare_data.get("real_zoom_close") or [],
+            name="Original",
+            legendgroup="Original",
+            line=dict(color="#1f77b4", width=2.0),
+            showlegend=False,
+        ),
+        row=2,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=ts_full,
+            y=compare_data.get("real_volume") or [],
+            name="Original",
+            legendgroup="Original",
+            line=dict(color="#1f77b4", width=1.4),
+            showlegend=False,
+        ),
+        row=3,
+        col=1,
+    )
+    fig.add_trace(
+        go.Scatter(
+            x=ts_zoom,
+            y=compare_data.get("real_zoom_volume") or [],
+            name="Original",
+            legendgroup="Original",
+            line=dict(color="#1f77b4", width=1.6),
+            showlegend=False,
+        ),
+        row=3,
+        col=2,
+    )
+    real_acf = compare_data.get("real_acf") or []
+    real_acf2 = compare_data.get("real_acf_sq") or []
+    lags = list(range(1, len(real_acf) + 1))
+    fig.add_trace(
+        go.Bar(x=lags, y=real_acf, name="Original", legendgroup="Original", marker_color="#1f77b4", showlegend=False),
+        row=4,
+        col=1,
+    )
+    fig.add_trace(
+        go.Bar(x=lags, y=real_acf2, name="Original", legendgroup="Original", marker_color="#1f77b4", showlegend=False),
+        row=4,
+        col=2,
+    )
+
+    # Synthetic curve traces
+    for i, c in enumerate(curves):
+        col_hex = palette[i % len(palette)]
+        cidx = c.get("curve_index", i + 1)
+        cname = f"Synthetic #{cidx}"
+        fig.add_trace(
+            go.Scatter(
+                x=ts_full,
+                y=c.get("close") or [],
+                name=cname,
+                legendgroup=cname,
+                line=dict(color=col_hex, width=1.4),
+                opacity=0.85,
+            ),
+            row=1,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=ts_zoom,
+                y=c.get("zoom_close") or [],
+                name=cname,
+                legendgroup=cname,
+                line=dict(color=col_hex, width=1.5),
+                opacity=0.85,
+                showlegend=False,
+            ),
+            row=2,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=ts_full,
+                y=c.get("volume") or [],
+                name=cname,
+                legendgroup=cname,
+                line=dict(color=col_hex, width=1.2),
+                opacity=0.75,
+                showlegend=False,
+            ),
+            row=3,
+            col=1,
+        )
+        fig.add_trace(
+            go.Scatter(
+                x=ts_zoom,
+                y=c.get("zoom_volume") or [],
+                name=cname,
+                legendgroup=cname,
+                line=dict(color=col_hex, width=1.3),
+                opacity=0.8,
+                showlegend=False,
+            ),
+            row=3,
+            col=2,
+        )
+        fig.add_trace(
+            go.Bar(
+                x=lags,
+                y=c.get("acf") or [],
+                name=cname,
+                legendgroup=cname,
+                marker_color=col_hex,
+                showlegend=False,
+            ),
+            row=4,
+            col=1,
+        )
+        fig.add_trace(
+            go.Bar(
+                x=lags,
+                y=c.get("acf_sq") or [],
+                name=cname,
+                legendgroup=cname,
+                marker_color=col_hex,
+                showlegend=False,
+            ),
+            row=4,
+            col=2,
+        )
+
+    fig.update_layout(
+        title=dict(
+            text=(
+                f"Synthetic Bank Comparison — {meta.get('symbol', '')} "
+                f"(mode={meta.get('swap_mode', '')}, keep={meta.get('keep', '')}, tick={meta.get('tick_size', '')})"
+            ),
+            x=0.01,
+            y=0.99,
+        ),
+        template="plotly_white",
+        height=1250,
+        margin=dict(t=110, b=50),
+        barmode="group",
+        legend=dict(orientation="h", x=1.0, xanchor="right", y=1.03, yanchor="bottom"),
+    )
+    return fig

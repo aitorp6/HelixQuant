@@ -3,7 +3,8 @@ use genetic_core::backtest::metrics::TradeRecord;
 use genetic_core::config::InstrumentSpec;
 use genetic_core::data::csv_loader::load_csv;
 use genetic_core::data::synthetic::{
-    evaluate_genome_on_bank, export_market_data_csv, load_synthetic_bank, make_synthetics_parallel,
+    compare_synthetic_bank as core_compare_synthetic_bank, evaluate_genome_on_bank,
+    export_market_data_csv, load_synthetic_bank, make_synthetics_parallel,
     read_synthetic_bank_meta, save_synthetic_bank, SyntheticBankMeta, SyntheticConfig,
 };
 use genetic_core::data::MarketData;
@@ -305,6 +306,36 @@ fn inspect_synthetic_bank(bank_path: &str) -> PyResult<String> {
 }
 
 #[pyfunction]
+#[pyo3(signature = (bank_path, csv_path, curve_indices, max_overview_points=5000, zoom_bars=300, symbol=None))]
+fn compare_synthetic_bank(
+    py: Python<'_>,
+    bank_path: &str,
+    csv_path: &str,
+    curve_indices: Vec<usize>,
+    max_overview_points: usize,
+    zoom_bars: usize,
+    symbol: Option<&str>,
+) -> PyResult<String> {
+    let bank_owned = bank_path.to_string();
+    let csv_owned = csv_path.to_string();
+    let sym_owned = symbol.map(|s| s.to_string());
+    let json_res = py.allow_threads(move || {
+        let real_data = load_csv(&csv_owned, sym_owned.as_deref())
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        let cmp = core_compare_synthetic_bank(
+            &bank_owned,
+            &real_data,
+            &curve_indices,
+            max_overview_points,
+            zoom_bars,
+        )
+        .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&cmp).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    })?;
+    Ok(json_res)
+}
+
+#[pyfunction]
 #[pyo3(signature = (bank_path, genome_json, backtest_cfg_json, start_idx=None, end_idx=None))]
 fn evaluate_on_synthetic_bank(
     py: Python<'_>,
@@ -374,6 +405,7 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_sensitivity, m)?)?;
     m.add_function(wrap_pyfunction!(generate_synthetic_bank, m)?)?;
     m.add_function(wrap_pyfunction!(inspect_synthetic_bank, m)?)?;
+    m.add_function(wrap_pyfunction!(compare_synthetic_bank, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_on_synthetic_bank, m)?)?;
     m.add_function(wrap_pyfunction!(evaluate_batch_on_synthetic_bank, m)?)?;
     Ok(())

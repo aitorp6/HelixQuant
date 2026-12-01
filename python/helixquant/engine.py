@@ -154,6 +154,25 @@ def inspect_synthetic_bank(bank_path: str) -> dict[str, Any]:
     return json.loads(_engine.inspect_synthetic_bank(str(bank_path)))
 
 
+def compare_synthetic_bank(
+    bank_path: str,
+    csv_path: str,
+    curve_indices: list[int] | None = None,
+    max_overview_points: int = 5000,
+    zoom_bars: int = 300,
+    symbol: str | None = None,
+) -> dict[str, Any]:
+    raw = _engine.compare_synthetic_bank(
+        str(bank_path),
+        str(csv_path),
+        [int(i) for i in (curve_indices or [1, 2, 3])],
+        int(max_overview_points),
+        int(zoom_bars),
+        symbol,
+    )
+    return json.loads(raw)
+
+
 def evaluate_on_synthetic_bank(
     bank_path: str,
     genome: dict[str, Any],

@@ -801,6 +801,28 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
     assert "IS (Train)" in res_val.stdout
     assert "Test" in res_val.stdout
 
+    cmp_html = tmp_path / "synth_compare.html"
+    res_cmp = cli_runner.invoke(
+        app,
+        [
+            "compare-synthetic",
+            str(bank_file),
+            "--curves",
+            "1,2",
+            "--zoom-bars",
+            "80",
+            "--output",
+            str(cmp_html),
+        ],
+    )
+    assert res_cmp.exit_code == 0, res_cmp.stdout
+    assert "Synthetic #1" in res_cmp.stdout
+    assert "Synthetic #2" in res_cmp.stdout
+    assert cmp_html.is_file()
+    cmp_text = cmp_html.read_text(encoding="utf-8")
+    assert "Volume vs. Time" in cmp_text
+    assert "Volatility Clustering" in cmp_text
+
 
 def test_synthetic_ranking_modes_zscore_iqr_gaussian_blend():
     from helixquant.runner import score_synthetic_candidate

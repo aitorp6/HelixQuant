@@ -20,6 +20,7 @@ from helixquant.reporting.charts import (
     build_monthly_heatmap,
     build_pareto_chart,
     build_sensitivity_chart,
+    build_synthetic_bank_comparison_chart,
     build_synthetic_validation_chart,
     build_top_strategies_comparison_chart,
     build_trade_diagnostics_chart,
@@ -672,6 +673,86 @@ def build_html_report(
   {lockbox_banner}
   {body_content}
   {tabs_script}
+</body>
+</html>
+"""
+
+
+def build_synthetic_comparison_html(
+    compare_data: dict[str, Any],
+    include_plotlyjs: bool | str = True,
+) -> str:
+    meta = compare_data.get("meta") or {}
+    curves = compare_data.get("curves") or []
+    fig = build_synthetic_bank_comparison_chart(compare_data)
+    chart_html = (
+        f'<div class="panel">{fig.to_html(full_html=False, include_plotlyjs=include_plotlyjs)}</div>'
+        if fig is not None
+        else ""
+    )
+
+    rows = [
+        "<tr>"
+        "<td><b>Original</b></td>"
+        "<td class='num'>-</td>"
+        "<td class='num'>0.00000</td>"
+        "<td class='num'>0.00000</td>"
+        "<td class='num'>0.00000</td>"
+        f"<td class='num'>{float(compare_data.get('real_close_start', 0.0)):,.2f} &rarr; {float(compare_data.get('real_close_end', 0.0)):,.2f}</td>"
+        f"<td class='num'>{float(compare_data.get('real_volume_mean', 0.0)):,.1f}</td>"
+        "</tr>"
+    ]
+    for c in curves:
+        rows.append(
+            "<tr>"
+            f"<td><b>Synthetic #{int(c.get('curve_index', 0))}</b></td>"
+            f"<td class='num'>{int(c.get('attempts', 1))}</td>"
+            f"<td class='num'>{float(c.get('ks_d', 0.0)):.5f}</td>"
+            f"<td class='num'>{float(c.get('acf_max_diff', 0.0)):.5f}</td>"
+            f"<td class='num'>{float(c.get('acf_sq_max_diff', 0.0)):.5f}</td>"
+            f"<td class='num'>{float(c.get('close_start', 0.0)):,.2f} &rarr; {float(c.get('close_end', 0.0)):,.2f}</td>"
+            f"<td class='num'>{float(c.get('volume_mean', 0.0)):,.1f}</td>"
+            "</tr>"
+        )
+
+    sym = html.escape(str(meta.get("symbol", "Synthetic Bank")))
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>{sym} Synthetic Comparison - HelixQuant</title>
+<style>
+  body {{ font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 24px; background: #f5f7fa; color: #1f2937; }}
+  h1 {{ margin-top: 0; margin-bottom: 12px; }}
+  .panel {{ background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }}
+  .table-wrap {{ overflow-x: auto; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ padding: 7px 10px; border-bottom: 1px solid #e2e8f0; text-align: left; }}
+  th {{ background: #f8fafc; color: #475569; font-weight: 600; }}
+  .num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+</style>
+</head>
+<body>
+  <h1>Synthetic Curves Comparison — {sym}</h1>
+  <div class="panel">
+    <p><b>Bars:</b> {int(meta.get('rows', 0)):,} | <b>Bank Curves:</b> {int(meta.get('count', 0))} |
+       <b>Mode:</b> <code>{html.escape(str(meta.get('swap_mode', '')))}</code> |
+       <b>Keep:</b> {meta.get('keep', '')} | <b>Tick:</b> {meta.get('tick_size', '')} |
+       <b>Downsample step:</b> {int(compare_data.get('downsample_step', 1))}</p>
+    <div class="table-wrap">
+      <table>
+        <thead>
+          <tr>
+            <th>Series</th><th class="num">Attempts</th><th class="num">KS D</th>
+            <th class="num">ACF Max Diff</th><th class="num">ACF² Max Diff</th>
+            <th class="num">Close Start &rarr; End</th><th class="num">Mean Volume</th>
+          </tr>
+        </thead>
+        <tbody>{"".join(rows)}</tbody>
+      </table>
+    </div>
+  </div>
+  {chart_html}
 </body>
 </html>
 """

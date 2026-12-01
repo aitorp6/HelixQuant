@@ -207,3 +207,16 @@ helixquant validate-synthetic runs/<run_dir>/best_genome.json \
   --instrument MNQ \
   --train-pct 0.70 --val-pct 0.20
 ```
+
+---
+
+## `helixquant compare-synthetic`
+
+Generates an interactive HTML comparison dashboard and terminal diagnostics table comparing one or more `.hqsynth` synthetic curves against the original CSV (`Close` price overview & zoom, **Volume vs. Time** overview & zoom, `KS D`, `ACF(1..20)`, and `ACF²(1..20)`):
+
+```bash
+helixquant compare-synthetic data/local/synthetic/mnq_15m_50.hqsynth \
+  --curves 1,2,3 \
+  --zoom-bars 300 \
+  --output runs/synth_compare.html
+```
