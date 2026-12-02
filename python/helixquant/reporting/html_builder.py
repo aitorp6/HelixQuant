@@ -232,6 +232,7 @@ def _top_strategies_table_html(
         )
 
     if show_oos:
+        group_row = ""
         headers = (
             "<th>Rank</th><th>Island</th><th class='num'>Train Fit</th>"
             "<th class='num'>Train Net</th><th class='num'>Val Net</th>"
@@ -243,8 +244,24 @@ def _top_strategies_table_html(
     else:
         has_val = any(s.get("val_metrics") for s in top_strategies)
         scope = "Val" if has_val else "Train"
+        scope_full = "Validation (OOS)" if has_val else "In-Sample (Train)"
+        synth_scope_full = "OOS (Val)" if has_val else "IS (Train)"
+        synth_group = (
+            f"<th colspan='3' class='num' style='border-left:1px solid #cbd5e1;'>Synthetic ({synth_scope_full})</th>"
+            if has_synth
+            else ""
+        )
+        group_row = (
+            "<tr>"
+            "<th colspan='2'></th>"
+            "<th colspan='2' class='num' style='border-left:1px solid #cbd5e1;'>In-Sample (Train)</th>"
+            f"<th colspan='7' class='num' style='border-left:1px solid #cbd5e1;'>{scope_full}</th>"
+            f"{synth_group}"
+            "<th></th>"
+            "</tr>"
+        )
         synth_hdrs = (
-            "<th class='num'>Synth Sharpe</th><th class='num'>Synth Z</th><th class='num'>Synth %+</th>"
+            "<th class='num'>Mean</th><th class='num'>Z-Score</th><th class='num'>Prof %</th>"
             if has_synth
             else ""
         )
@@ -263,6 +280,7 @@ def _top_strategies_table_html(
       <div class="table-wrap">
         <table>
           <thead>
+            {group_row}
             <tr>{headers}</tr>
           </thead>
           <tbody>{"".join(rows)}</tbody>

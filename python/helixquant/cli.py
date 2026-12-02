@@ -476,9 +476,10 @@ def run(
         res_table.add_column(f"{scope} DD%", justify="right")
         res_table.add_column(f"{scope} Trades", justify="right")
         if has_synth:
-            res_table.add_column("Synth Mean", justify="right")
-            res_table.add_column("Synth Z", justify="right")
-            res_table.add_column("Synth %+", justify="right")
+            synth_scope = "Val" if has_val else "IS"
+            res_table.add_column(f"{synth_scope} Synth Mean", justify="right")
+            res_table.add_column(f"{synth_scope} Synth Z", justify="right")
+            res_table.add_column(f"{synth_scope} Synth %+", justify="right")
         for r in strat_rows:
             tr = r.get("train_metrics") or {}
             va = r.get("val_metrics") or {}
