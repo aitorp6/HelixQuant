@@ -63,6 +63,13 @@ in_sample:
     min_trades: 30
     max_drawdown_pct: 30.0
     min_profit_factor: null   # Optional hard floor during evolution (e.g. 1.0)
+    min_equity_r2: null       # Optional curve linearity R^2 in [0, 1] (e.g. 0.80)
+    min_k_ratio: null         # Optional K-Ratio floor (e.g. 1.0)
+    max_dd_duration_days: null # Optional max underwater days (e.g. 90)
+    max_ulcer_index: null     # Optional max Ulcer Index
+    max_lake_ratio: null      # Optional max Lake Ratio
+    min_sqn: null             # Optional min System Quality Number
+    min_directional_balance: null # Optional Long/Short balance in [0, 1]
     synthetic:
       enabled: false
 
@@ -77,6 +84,13 @@ validation:
     min_sharpe: null
     min_calmar: null
     max_drawdown_pct: null
+    min_equity_r2: null
+    min_k_ratio: null
+    max_dd_duration_days: null
+    max_ulcer_index: null
+    max_lake_ratio: null
+    min_sqn: null
+    min_directional_balance: null
     synthetic:
       enabled: false
   strict_discard: false
@@ -200,8 +214,8 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 
 ### `in_sample`, `validation`, `test`
 
-- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, and optional `synthetic` center filter), plus optional `strict_discard`.
-- **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, and/or `synthetic`), plus `strict_discard`.
+- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance` — all optional `null` by default — plus optional `synthetic` center filter), and `strict_discard`.
+- **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance`, and/or `synthetic`), plus `strict_discard`.
 - **`test`:** `enabled` (`false` by default = Test split is never evaluated or touched) and `show_in_report` (`false` = OOS Lockbox Mode when `test.enabled: true`).
 
 See [Metrics Reference](../reference/metrics.md), [Backtesting & Validation](validation.md), and [Research Methodology & OOS Lockbox](methodology.md).

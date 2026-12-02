@@ -919,6 +919,35 @@ def test_synthetic_ranking_modes_zscore_iqr_gaussian_blend():
         == 2
     )
 
+    from helixquant.config import ValidationFiltersModel
+    from helixquant.runner import _passes_real_val_filters
+
+    vf = ValidationFiltersModel(
+        enabled=True,
+        min_trades=10,
+        min_equity_r2=0.8,
+        min_k_ratio=1.0,
+        max_dd_duration_days=60,
+        max_ulcer_index=4.0,
+        max_lake_ratio=0.2,
+        min_sqn=1.5,
+        min_directional_balance=0.3,
+    )
+    good_m = {
+        "total_trades": 25,
+        "equity_r2": 0.9,
+        "k_ratio": 2.0,
+        "max_dd_duration_days": 30,
+        "ulcer_index": 2.0,
+        "lake_ratio": 0.05,
+        "sqn": 2.1,
+        "directional_balance": 0.6,
+    }
+    assert _passes_real_val_filters(good_m, vf) is True
+    assert _passes_real_val_filters({**good_m, "equity_r2": 0.5}, vf) is False
+    assert _passes_real_val_filters({**good_m, "max_dd_duration_days": 90}, vf) is False
+    assert _passes_real_val_filters({**good_m, "directional_balance": 0.1}, vf) is False
+
 
 def test_oos_lockbox_reveal_and_verify_methodology(tmp_path: Path, monkeypatch):
     monkeypatch.chdir(ROOT)

@@ -200,16 +200,29 @@ def _passes_real_val_filters(metrics: dict[str, Any], flt: Any) -> bool:
         return True
     if int(metrics.get("total_trades", 0)) < flt.min_trades:
         return False
-    if flt.min_profit_factor is not None and float(metrics.get("profit_factor", 0.0)) < flt.min_profit_factor:
-        return False
-    if flt.min_net_profit is not None and float(metrics.get("net_profit", 0.0)) < flt.min_net_profit:
-        return False
-    if flt.min_sharpe is not None and float(metrics.get("sharpe", 0.0)) < flt.min_sharpe:
-        return False
-    if flt.min_calmar is not None and float(metrics.get("calmar", 0.0)) < flt.min_calmar:
-        return False
-    if flt.max_drawdown_pct is not None and float(metrics.get("max_drawdown_pct", 0.0)) > flt.max_drawdown_pct:
-        return False
+    checks = (
+        ("min_profit_factor", "profit_factor", "min"),
+        ("min_net_profit", "net_profit", "min"),
+        ("min_sharpe", "sharpe", "min"),
+        ("min_calmar", "calmar", "min"),
+        ("max_drawdown_pct", "max_drawdown_pct", "max"),
+        ("min_equity_r2", "equity_r2", "min"),
+        ("min_k_ratio", "k_ratio", "min"),
+        ("max_dd_duration_days", "max_dd_duration_days", "max"),
+        ("max_ulcer_index", "ulcer_index", "max"),
+        ("max_lake_ratio", "lake_ratio", "max"),
+        ("min_sqn", "sqn", "min"),
+        ("min_directional_balance", "directional_balance", "min"),
+    )
+    for attr, metric_key, op in checks:
+        bound = getattr(flt, attr, None)
+        if bound is None:
+            continue
+        val = float(metrics.get(metric_key, 0.0))
+        if op == "min" and val < float(bound):
+            return False
+        if op == "max" and val > float(bound):
+            return False
     return True
 
 

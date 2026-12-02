@@ -172,10 +172,28 @@ def test_synthetic_validation_config_options():
     assert sf.min_pf_quantile == "p25"
     assert sf.min_pf == 1.05
 
-    is_flt = InSampleFiltersModel(min_trades=30, max_drawdown_pct=25.0, min_profit_factor=1.0)
+    is_flt = InSampleFiltersModel(
+        min_trades=30,
+        max_drawdown_pct=25.0,
+        min_profit_factor=1.0,
+        min_equity_r2=0.80,
+        min_k_ratio=1.2,
+        max_dd_duration_days=90,
+        max_ulcer_index=5.0,
+        max_lake_ratio=0.15,
+        min_sqn=1.5,
+        min_directional_balance=0.30,
+    )
     assert is_flt.min_profit_factor == 1.0
+    assert is_flt.min_equity_r2 == 0.80
+    assert is_flt.max_dd_duration_days == 90
+    assert InSampleFiltersModel().min_equity_r2 is None
     with pytest.raises(ValueError, match="min_profit_factor"):
         InSampleFiltersModel(min_profit_factor=-0.1)
+    with pytest.raises(ValueError, match="min_equity_r2"):
+        InSampleFiltersModel(min_equity_r2=1.5)
+    with pytest.raises(ValueError, match="min_directional_balance"):
+        InSampleFiltersModel(min_directional_balance=-0.1)
 
     val_cfg = ValidationModel(
         enabled=True,

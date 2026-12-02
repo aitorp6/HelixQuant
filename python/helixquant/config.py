@@ -437,12 +437,38 @@ class SyntheticFilterModel(BaseModel):
         return self
 
 
+def _validate_extra_metric_filters(flt: Any, prefix: str) -> None:
+    if flt.min_profit_factor is not None and flt.min_profit_factor < 0:
+        raise ValueError(f"{prefix}.min_profit_factor must be >= 0, got {flt.min_profit_factor}")
+    if flt.min_equity_r2 is not None and not (0.0 <= flt.min_equity_r2 <= 1.0):
+        raise ValueError(f"{prefix}.min_equity_r2 must be in [0, 1], got {flt.min_equity_r2}")
+    if flt.max_dd_duration_days is not None and flt.max_dd_duration_days < 0:
+        raise ValueError(
+            f"{prefix}.max_dd_duration_days must be >= 0, got {flt.max_dd_duration_days}"
+        )
+    if flt.max_ulcer_index is not None and flt.max_ulcer_index < 0:
+        raise ValueError(f"{prefix}.max_ulcer_index must be >= 0, got {flt.max_ulcer_index}")
+    if flt.max_lake_ratio is not None and flt.max_lake_ratio < 0:
+        raise ValueError(f"{prefix}.max_lake_ratio must be >= 0, got {flt.max_lake_ratio}")
+    if flt.min_directional_balance is not None and not (0.0 <= flt.min_directional_balance <= 1.0):
+        raise ValueError(
+            f"{prefix}.min_directional_balance must be in [0, 1], got {flt.min_directional_balance}"
+        )
+
+
 class InSampleFiltersModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     min_trades: int = 20
     max_drawdown_pct: float = 35.0
     min_profit_factor: float | None = None
+    min_equity_r2: float | None = None
+    min_k_ratio: float | None = None
+    max_dd_duration_days: int | None = None
+    max_ulcer_index: float | None = None
+    max_lake_ratio: float | None = None
+    min_sqn: float | None = None
+    min_directional_balance: float | None = None
     synthetic: SyntheticFilterModel = Field(
         default_factory=lambda: SyntheticFilterModel(max_zscore=1.5)
     )
@@ -455,10 +481,7 @@ class InSampleFiltersModel(BaseModel):
             raise ValueError(
                 f"in_sample.filters.max_drawdown_pct must be > 0, got {self.max_drawdown_pct}"
             )
-        if self.min_profit_factor is not None and self.min_profit_factor < 0:
-            raise ValueError(
-                f"in_sample.filters.min_profit_factor must be >= 0, got {self.min_profit_factor}"
-            )
+        _validate_extra_metric_filters(self, "in_sample.filters")
         return self
 
 
@@ -487,20 +510,24 @@ class ValidationFiltersModel(BaseModel):
     min_sharpe: float | None = None
     min_calmar: float | None = None
     max_drawdown_pct: float | None = None
+    min_equity_r2: float | None = None
+    min_k_ratio: float | None = None
+    max_dd_duration_days: int | None = None
+    max_ulcer_index: float | None = None
+    max_lake_ratio: float | None = None
+    min_sqn: float | None = None
+    min_directional_balance: float | None = None
     synthetic: SyntheticFilterModel = Field(default_factory=SyntheticFilterModel)
 
     @model_validator(mode="after")
     def _validate_val_filters(self) -> "ValidationFiltersModel":
         if self.min_trades < 0:
             raise ValueError(f"validation.filters.min_trades must be >= 0, got {self.min_trades}")
-        if self.min_profit_factor is not None and self.min_profit_factor < 0:
-            raise ValueError(
-                f"validation.filters.min_profit_factor must be >= 0, got {self.min_profit_factor}"
-            )
         if self.max_drawdown_pct is not None and self.max_drawdown_pct <= 0:
             raise ValueError(
                 f"validation.filters.max_drawdown_pct must be > 0, got {self.max_drawdown_pct}"
             )
+        _validate_extra_metric_filters(self, "validation.filters")
         return self
 
 
@@ -691,6 +718,13 @@ class RunConfig(BaseModel):
             "min_trades": self.in_sample.filters.min_trades,
             "max_drawdown_pct_limit": self.in_sample.filters.max_drawdown_pct,
             "min_profit_factor": self.in_sample.filters.min_profit_factor,
+            "min_equity_r2": self.in_sample.filters.min_equity_r2,
+            "min_k_ratio": self.in_sample.filters.min_k_ratio,
+            "max_dd_duration_days": self.in_sample.filters.max_dd_duration_days,
+            "max_ulcer_index": self.in_sample.filters.max_ulcer_index,
+            "max_lake_ratio": self.in_sample.filters.max_lake_ratio,
+            "min_sqn": self.in_sample.filters.min_sqn,
+            "min_directional_balance": self.in_sample.filters.min_directional_balance,
         }
 
     def to_rust_evolution_dict(self, instruments_yaml: Path | None = None) -> dict[str, Any]:

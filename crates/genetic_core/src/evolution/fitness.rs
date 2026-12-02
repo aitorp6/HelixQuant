@@ -73,6 +73,20 @@ pub struct FitnessConfig {
     pub parsimony_coeff: f64,
     #[serde(default)]
     pub min_profit_factor: Option<f64>,
+    #[serde(default)]
+    pub min_equity_r2: Option<f64>,
+    #[serde(default)]
+    pub min_k_ratio: Option<f64>,
+    #[serde(default)]
+    pub max_dd_duration_days: Option<u32>,
+    #[serde(default)]
+    pub max_ulcer_index: Option<f64>,
+    #[serde(default)]
+    pub max_lake_ratio: Option<f64>,
+    #[serde(default)]
+    pub min_sqn: Option<f64>,
+    #[serde(default)]
+    pub min_directional_balance: Option<f64>,
 }
 
 fn default_min_trades() -> usize { 20 }
@@ -106,6 +120,13 @@ impl Default for FitnessConfig {
             max_drawdown_pct_limit: default_max_dd_pct(),
             parsimony_coeff: default_parsimony(),
             min_profit_factor: None,
+            min_equity_r2: None,
+            min_k_ratio: None,
+            max_dd_duration_days: None,
+            max_ulcer_index: None,
+            max_lake_ratio: None,
+            min_sqn: None,
+            min_directional_balance: None,
         }
     }
 }
@@ -139,6 +160,51 @@ pub fn extract_metric(metrics: &BacktestMetrics, node_count: usize, name: Metric
     }
 }
 
+fn extra_filter_violation(metrics: &BacktestMetrics, cfg: &FitnessConfig) -> f64 {
+    let mut viol = 0.0;
+    if let Some(min_pf) = cfg.min_profit_factor {
+        if metrics.profit_factor < min_pf {
+            viol += min_pf - metrics.profit_factor;
+        }
+    }
+    if let Some(min_r2) = cfg.min_equity_r2 {
+        if metrics.equity_r2 < min_r2 {
+            viol += (min_r2 - metrics.equity_r2) * 5.0;
+        }
+    }
+    if let Some(min_k) = cfg.min_k_ratio {
+        if metrics.k_ratio < min_k {
+            viol += min_k - metrics.k_ratio;
+        }
+    }
+    if let Some(max_days) = cfg.max_dd_duration_days {
+        if metrics.max_dd_duration_days > max_days {
+            viol += ((metrics.max_dd_duration_days - max_days) as f64) / 30.0;
+        }
+    }
+    if let Some(max_ulcer) = cfg.max_ulcer_index {
+        if metrics.ulcer_index > max_ulcer {
+            viol += metrics.ulcer_index - max_ulcer;
+        }
+    }
+    if let Some(max_lake) = cfg.max_lake_ratio {
+        if metrics.lake_ratio > max_lake {
+            viol += (metrics.lake_ratio - max_lake) * 5.0;
+        }
+    }
+    if let Some(min_sqn) = cfg.min_sqn {
+        if metrics.sqn < min_sqn {
+            viol += min_sqn - metrics.sqn;
+        }
+    }
+    if let Some(min_db) = cfg.min_directional_balance {
+        if metrics.directional_balance < min_db {
+            viol += (min_db - metrics.directional_balance) * 5.0;
+        }
+    }
+    viol
+}
+
 pub fn score_scalar(metrics: &BacktestMetrics, node_count: usize, cfg: &FitnessConfig) -> f64 {
     if metrics.total_trades < cfg.min_trades {
         let ratio = metrics.total_trades as f64 / (cfg.min_trades.max(1) as f64);
@@ -147,10 +213,9 @@ pub fn score_scalar(metrics: &BacktestMetrics, node_count: usize, cfg: &FitnessC
     if metrics.max_drawdown_pct > cfg.max_drawdown_pct_limit {
         return -500.0 - (metrics.max_drawdown_pct - cfg.max_drawdown_pct_limit) * 10.0;
     }
-    if let Some(min_pf) = cfg.min_profit_factor {
-        if metrics.profit_factor < min_pf {
-            return -250.0 - (min_pf - metrics.profit_factor).max(0.0) * 100.0;
-        }
+    let extra_viol = extra_filter_violation(metrics, cfg);
+    if extra_viol > 0.0 {
+        return -250.0 - extra_viol * 100.0;
     }
     let mut sum = 0.0;
     for sw in &cfg.scalar_weights {
@@ -165,18 +230,15 @@ pub fn objective_vector(
     node_count: usize,
     cfg: &FitnessConfig,
 ) -> Vec<f64> {
-    let pf_violation = cfg
-        .min_profit_factor
-        .map(|min_pf| (min_pf - metrics.profit_factor).max(0.0))
-        .unwrap_or(0.0);
+    let extra_viol = extra_filter_violation(metrics, cfg);
     let infeasible = metrics.total_trades < cfg.min_trades
         || metrics.max_drawdown_pct > cfg.max_drawdown_pct_limit
-        || pf_violation > 0.0;
+        || extra_viol > 0.0;
     if infeasible {
         let penalty = 1e6
             + (cfg.min_trades.saturating_sub(metrics.total_trades) as f64) * 100.0
             + (metrics.max_drawdown_pct - cfg.max_drawdown_pct_limit).max(0.0) * 100.0
-            + pf_violation * 100.0;
+            + extra_viol * 100.0;
         return vec![penalty; cfg.nsga2_objectives.len().max(1)];
     }
     cfg.nsga2_objectives

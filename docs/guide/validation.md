@@ -123,6 +123,13 @@ in_sample:
     min_trades: 30
     max_drawdown_pct: 30.0
     min_profit_factor: 1.0
+    min_equity_r2: null         # Optional: e.g. 0.80
+    min_k_ratio: null           # Optional: e.g. 1.0
+    max_dd_duration_days: null  # Optional: e.g. 90
+    max_ulcer_index: null
+    max_lake_ratio: null
+    min_sqn: null
+    min_directional_balance: null
     synthetic:
       enabled: false            # Set true to require IS (Train) synthetic center
       ranking_mode: zscore
@@ -144,6 +151,13 @@ validation:
     min_sharpe: null
     min_calmar: null
     max_drawdown_pct: null
+    min_equity_r2: null
+    min_k_ratio: null
+    max_dd_duration_days: null
+    max_ulcer_index: null
+    max_lake_ratio: null
+    min_sqn: null
+    min_directional_balance: null
     synthetic:
       enabled: true
       ranking_mode: zscore      # zscore | iqr | gaussian | blend
