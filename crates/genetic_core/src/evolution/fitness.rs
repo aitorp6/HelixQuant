@@ -252,3 +252,96 @@ pub fn objective_vector(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_passing_metrics() -> BacktestMetrics {
+        BacktestMetrics {
+            net_profit: 5000.0,
+            gross_profit: 9000.0,
+            gross_loss: 4000.0,
+            profit_factor: 2.25,
+            total_trades: 50,
+            winning_trades: 30,
+            losing_trades: 20,
+            win_rate: 0.60,
+            avg_win: 300.0,
+            avg_loss: 200.0,
+            expectancy: 100.0,
+            max_drawdown_usd: 800.0,
+            max_drawdown_pct: 8.0,
+            sharpe: 1.8,
+            sortino: 2.5,
+            calmar: 3.0,
+            sqn: 2.4,
+            equity_r2: 0.92,
+            ulcer_index: 2.1,
+            martin_ratio: 4.0,
+            lake_ratio: 0.05,
+            recovery_factor: 6.25,
+            k_ratio: 2.5,
+            omega_ratio: 2.1,
+            tail_ratio: 1.5,
+            max_dd_duration_days: 25,
+            monthly_win_rate: 0.75,
+            directional_balance: 0.65,
+            payoff_ratio: 1.5,
+            avg_bars_in_trade: 8.0,
+            long_trades: 25,
+            long_net_profit: 2600.0,
+            long_win_rate: 0.60,
+            short_trades: 25,
+            short_net_profit: 2400.0,
+            short_win_rate: 0.60,
+            trading_days: 252,
+        }
+    }
+
+    #[test]
+    fn test_extra_curve_and_consistency_filters_scalar_and_nsga2() {
+        let base_m = sample_passing_metrics();
+        let cfg = FitnessConfig {
+            min_trades: 20,
+            max_drawdown_pct_limit: 20.0,
+            min_profit_factor: Some(1.2),
+            min_equity_r2: Some(0.85),
+            min_k_ratio: Some(1.5),
+            max_dd_duration_days: Some(40),
+            max_ulcer_index: Some(4.0),
+            max_lake_ratio: Some(0.10),
+            min_sqn: Some(1.8),
+            min_directional_balance: Some(0.40),
+            ..Default::default()
+        };
+
+        // Baseline passes both scalar (> 0) and NSGA-II (not penalized to >= 1e6)
+        assert!(score_scalar(&base_m, 4, &cfg) > 0.0);
+        assert!(objective_vector(&base_m, 4, &cfg)[0] < 1e5);
+
+        let violations: Vec<BacktestMetrics> = vec![
+            BacktestMetrics { profit_factor: 1.0, ..base_m.clone() },
+            BacktestMetrics { equity_r2: 0.60, ..base_m.clone() },
+            BacktestMetrics { k_ratio: 0.80, ..base_m.clone() },
+            BacktestMetrics { max_dd_duration_days: 90, ..base_m.clone() },
+            BacktestMetrics { ulcer_index: 6.5, ..base_m.clone() },
+            BacktestMetrics { lake_ratio: 0.25, ..base_m.clone() },
+            BacktestMetrics { sqn: 1.1, ..base_m.clone() },
+            BacktestMetrics { directional_balance: 0.15, ..base_m.clone() },
+        ];
+
+        for bad in violations {
+            assert!(
+                score_scalar(&bad, 4, &cfg) <= -250.0,
+                "expected scalar penalty for {:?}",
+                bad
+            );
+            assert!(
+                objective_vector(&bad, 4, &cfg)[0] >= 1e6,
+                "expected NSGA-II infeasibility penalty for {:?}",
+                bad
+            );
+        }
+    }
+}

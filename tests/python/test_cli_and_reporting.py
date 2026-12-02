@@ -945,7 +945,11 @@ def test_synthetic_ranking_modes_zscore_iqr_gaussian_blend():
     }
     assert _passes_real_val_filters(good_m, vf) is True
     assert _passes_real_val_filters({**good_m, "equity_r2": 0.5}, vf) is False
+    assert _passes_real_val_filters({**good_m, "k_ratio": 0.5}, vf) is False
     assert _passes_real_val_filters({**good_m, "max_dd_duration_days": 90}, vf) is False
+    assert _passes_real_val_filters({**good_m, "ulcer_index": 5.5}, vf) is False
+    assert _passes_real_val_filters({**good_m, "lake_ratio": 0.35}, vf) is False
+    assert _passes_real_val_filters({**good_m, "sqn": 1.0}, vf) is False
     assert _passes_real_val_filters({**good_m, "directional_balance": 0.1}, vf) is False
 
 
