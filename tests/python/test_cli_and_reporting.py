@@ -231,6 +231,9 @@ def test_top_n_strategies_persisted_and_tabbed_html(tmp_path: Path):
     assert "tab-strat-1" in html_text
     assert "tab-strat-2" in html_text
     assert "tab-strat-3" in html_text
+    assert "subtab-s1-train" in html_text
+    assert "subtab-s1-val" in html_text
+    assert "openSubTab" in html_text
 
 
 def test_random_seed_persisted_in_run_artifacts(tmp_path: Path):
@@ -998,21 +1001,20 @@ def test_oos_lockbox_reveal_and_verify_methodology(tmp_path: Path, monkeypatch):
     rdir = run_dirs[0]
     html_locked = (rdir / "report.html").read_text(encoding="utf-8")
     assert "OOS Lockbox Mode" in html_locked
-    assert "Out-of-Sample (Test)" not in html_locked
-    assert "Test Net (OOS)" not in html_locked
+    assert "subtab-s1-test" not in html_locked
 
     # 2. `helixquant report --reveal-oos` reveals Test; `--hide-oos` locks it again
     res_rev = cli_runner.invoke(app, ["report", str(rdir), "--reveal-oos"])
     assert res_rev.exit_code == 0, res_rev.stdout
     html_revealed = (rdir / "report.html").read_text(encoding="utf-8")
-    assert "Out-of-Sample (Test)" in html_revealed
+    assert "subtab-s1-test" in html_revealed
     assert "Test Net (OOS)" in html_revealed
 
     res_hide = cli_runner.invoke(app, ["report", str(rdir), "--hide-oos"])
     assert res_hide.exit_code == 0, res_hide.stdout
     html_re_locked = (rdir / "report.html").read_text(encoding="utf-8")
     assert "OOS Lockbox Mode" in html_re_locked
-    assert "Test Net (OOS)" not in html_re_locked
+    assert "subtab-s1-test" not in html_re_locked
 
     # 3. `helixquant verify-methodology --config ... --seeds 2`
     verdict_path = tmp_path / "verdict.json"

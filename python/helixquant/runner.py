@@ -543,38 +543,6 @@ def run_experiment(
             else None
         )
 
-        if show_oos and test_bt is not None:
-            mc_trades = test_bt["trades"] if len(test_bt["trades"]) >= 10 else (train_bt["trades"] + (val_bt["trades"] if val_bt else []))
-            sens_start, sens_end = test_s, test_e
-        else:
-            mc_trades = (
-                val_bt["trades"]
-                if (val_bt is not None and len(val_bt["trades"]) >= 10)
-                else (train_bt["trades"] + (val_bt["trades"] if val_bt else []))
-            )
-            sens_start, sens_end = val_range if val_range is not None else (train_s, train_e)
-
-        mc_res = None
-        if cfg.monte_carlo.enabled and mc_trades:
-            mc_res = engine.run_monte_carlo(
-                mc_trades,
-                cfg.backtest.initial_capital,
-                inst.model_dump(),
-                cfg.monte_carlo.model_dump(),
-            )
-
-        sens_res = None
-        if cfg.sensitivity.enabled:
-            sens_res = engine.run_sensitivity(
-                cfg.data.csv_path,
-                genome,
-                bt_record_cfg,
-                cfg.sensitivity.model_dump(),
-                sens_start,
-                sens_end,
-                cfg.data.symbol,
-            )
-
         eq_segments = _build_eq_segments(train_bt, val_bt, test_bt)
         research_trades = train_bt["trades"] + (val_bt["trades"] if val_bt else [])
         all_trades = research_trades + (test_bt["trades"] if test_bt is not None else [])
@@ -587,33 +555,16 @@ def run_experiment(
         strat_exports = strat_dir / "exports"
         strat_exports.mkdir(parents=True, exist_ok=True)
         _save_json(strat_dir / "genome.json", genome)
-        _save_json(
-            strat_dir / "metrics.json",
-            {
-                "rank": rank_idx,
-                "island_name": entry.get("island_name"),
-                "fitness": entry.get("fitness", 0.0),
-                "train_metrics": train_bt["metrics"],
-                "val_metrics": val_bt["metrics"] if val_bt else None,
-                "test_metrics": test_bt["metrics"] if test_bt is not None else None,
-                "direction_stats": dir_stats,
-            },
-        )
-        if mc_res is not None:
-            _save_json(strat_dir / "monte_carlo.json", mc_res)
-        if sens_res is not None:
-            _save_json(strat_dir / "sensitivity.json", sens_res)
 
         synth_val_res = None
+        periods_map: dict[str, Any] = {}
         if synth_bank_path is not None:
             fast_bt = {**bt_record_cfg, "record_trades": False, "record_equity": False}
-            periods_map: dict[str, Any] = {
-                "IS (Train)": {
-                    "real": train_bt["metrics"],
-                    "synthetic": engine.evaluate_on_synthetic_bank(
-                        synth_bank_path, genome, fast_bt, train_s, train_e
-                    ),
-                }
+            periods_map["IS (Train)"] = {
+                "real": train_bt["metrics"],
+                "synthetic": engine.evaluate_on_synthetic_bank(
+                    synth_bank_path, genome, fast_bt, train_s, train_e
+                ),
             }
             if val_range is not None and val_bt is not None:
                 periods_map["OOS (Val)"] = {
@@ -634,6 +585,86 @@ def run_experiment(
                 "periods": periods_map,
             }
             _save_json(strat_dir / "synthetic_validation.json", synth_val_res)
+
+        def _build_split_bundle(
+            bt_res: dict[str, Any],
+            s_idx: int,
+            e_idx: int,
+            seg_label: str,
+            seg_color: str,
+            synth_entry: dict[str, Any] | None,
+        ) -> dict[str, Any]:
+            trades_split = bt_res["trades"]
+            mc_split = (
+                engine.run_monte_carlo(
+                    trades_split,
+                    cfg.backtest.initial_capital,
+                    inst.model_dump(),
+                    cfg.monte_carlo.model_dump(),
+                )
+                if (cfg.monte_carlo.enabled and trades_split)
+                else None
+            )
+            sens_split = (
+                engine.run_sensitivity(
+                    cfg.data.csv_path,
+                    genome,
+                    bt_record_cfg,
+                    cfg.sensitivity.model_dump(),
+                    s_idx,
+                    e_idx,
+                    cfg.data.symbol,
+                )
+                if cfg.sensitivity.enabled
+                else None
+            )
+            return {
+                "metrics": bt_res["metrics"],
+                "equity_segments": [(seg_label, bt_res["equity_curve"], seg_color)],
+                "trades": trades_split,
+                "monte_carlo": mc_split,
+                "sensitivity": sens_split,
+                "synthetic_validation": (
+                    {"bank_path": synth_bank_path, "periods": {seg_label: synth_entry}}
+                    if synth_entry is not None
+                    else None
+                ),
+            }
+
+        split_bundles: dict[str, Any] = {
+            "train": _build_split_bundle(
+                train_bt, train_s, train_e, "IS (Train)", "#1f77b4", periods_map.get("IS (Train)")
+            )
+        }
+        if val_range is not None and val_bt is not None:
+            split_bundles["val"] = _build_split_bundle(
+                val_bt, val_range[0], val_range[1], "OOS (Val)", "#ff7f0e", periods_map.get("OOS (Val)")
+            )
+        if test_bt is not None:
+            split_bundles["test"] = _build_split_bundle(
+                test_bt, test_s, test_e, "Test", "#2ca02c", periods_map.get("Test")
+            )
+
+        primary_bundle = split_bundles["train"]
+        mc_res = primary_bundle["monte_carlo"]
+        sens_res = primary_bundle["sensitivity"]
+
+        _save_json(
+            strat_dir / "metrics.json",
+            {
+                "rank": rank_idx,
+                "island_name": entry.get("island_name"),
+                "fitness": entry.get("fitness", 0.0),
+                "train_metrics": train_bt["metrics"],
+                "val_metrics": val_bt["metrics"] if val_bt else None,
+                "test_metrics": test_bt["metrics"] if test_bt is not None else None,
+                "direction_stats": dir_stats,
+            },
+        )
+        if mc_res is not None:
+            _save_json(strat_dir / "monte_carlo.json", mc_res)
+        if sens_res is not None:
+            _save_json(strat_dir / "sensitivity.json", sens_res)
 
         rank_strategy_name = sanitize_strategy_identifier(f"{run_dir.name}_rank_{rank_idx:02d}")
         rank_export_meta = {
@@ -697,6 +728,7 @@ def run_experiment(
                 "monte_carlo": mc_res,
                 "sensitivity": sens_res,
                 "synthetic_validation": synth_val_res,
+                "split_bundles": split_bundles,
             }
         )
         strategies_summary.append(

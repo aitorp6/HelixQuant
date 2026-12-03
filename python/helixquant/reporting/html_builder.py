@@ -399,19 +399,16 @@ def _synthetic_validation_table_html(synth_val: dict[str, Any] | None) -> str:
     )
 
 
-def _render_strategy_section_html(
-    genome: dict[str, Any],
+def _render_split_analysis_html(
     splits_metrics: list[tuple[str, dict[str, Any] | None]],
     initial_capital: float,
     equity_segments: list[tuple[str, list[dict[str, Any]], str]] | None,
     trades: list[dict[str, Any]] | None,
     monte_carlo: dict[str, Any] | None,
     sensitivity: dict[str, Any] | None,
+    synthetic_validation: dict[str, Any] | None,
     include_plotlyjs: bool | str,
     plotly_state: dict[str, bool],
-    title_prefix: str = "Selected Strategy",
-    island_name: str | None = None,
-    synthetic_validation: dict[str, Any] | None = None,
 ) -> str:
     metrics_blocks = [
         _metric_cards_html(m, label)
@@ -419,27 +416,7 @@ def _render_strategy_section_html(
         if m
     ]
     metrics_panel = f'<div class="panel">{"".join(metrics_blocks)}</div>' if metrics_blocks else ""
-
     dir_table_html = _direction_table_html(trades or [], initial_capital=initial_capital)
-
-    risk = genome.get("risk", {})
-    sess = genome.get("session", {})
-    island_badge = f" | Source Island: <code>{html.escape(str(island_name))}</code>" if island_name else ""
-    rules_html = f"""
-    <div class="panel">
-      <h2>{html.escape(title_prefix)} ({html.escape(str(genome.get('direction', '')))}{island_badge})</h2>
-      <p><b>Entry Long:</b></p>
-      <pre>{html.escape(expr_to_pseudocode(genome.get('entry_long')))}</pre>
-      <p><b>Entry Short:</b></p>
-      <pre>{html.escape(expr_to_pseudocode(genome.get('entry_short')))}</pre>
-      <p><b>Stop Loss:</b> {html.escape(format_stop_spec(risk.get('stop_loss')))} |
-         <b>Take Profit:</b> {html.escape(format_stop_spec(risk.get('take_profit')))} |
-         <b>Trailing:</b> {html.escape(format_stop_spec(risk.get('trailing_stop')))} |
-         <b>Breakeven:</b> {html.escape(format_stop_spec(risk.get('breakeven_trigger')))}</p>
-      <p><b>Session Window (min of day):</b> {sess.get('entry_start_min', 0)} - {sess.get('entry_end_min', 1439)} |
-         <b>EOD flat:</b> {sess.get('eod_flat_min')}</p>
-    </div>
-    """
 
     figs: list[go.Figure] = []
     if equity_segments:
@@ -468,7 +445,97 @@ def _render_strategy_section_html(
     charts_html = _render_figs_html(figs, include_plotlyjs, plotly_state)
     synth_table_html = _synthetic_validation_table_html(synthetic_validation)
     extreme_html = _extreme_trades_html(trades or [])
-    return metrics_panel + dir_table_html + rules_html + synth_table_html + charts_html + extreme_html
+    return metrics_panel + dir_table_html + synth_table_html + charts_html + extreme_html
+
+
+def _render_strategy_section_html(
+    genome: dict[str, Any],
+    splits_metrics: list[tuple[str, dict[str, Any] | None]],
+    initial_capital: float,
+    equity_segments: list[tuple[str, list[dict[str, Any]], str]] | None,
+    trades: list[dict[str, Any]] | None,
+    monte_carlo: dict[str, Any] | None,
+    sensitivity: dict[str, Any] | None,
+    include_plotlyjs: bool | str,
+    plotly_state: dict[str, bool],
+    title_prefix: str = "Selected Strategy",
+    island_name: str | None = None,
+    synthetic_validation: dict[str, Any] | None = None,
+    split_bundles: dict[str, Any] | None = None,
+    show_oos: bool = False,
+    strat_uid: str = "main",
+) -> str:
+    risk = genome.get("risk", {})
+    sess = genome.get("session", {})
+    island_badge = f" | Source Island: <code>{html.escape(str(island_name))}</code>" if island_name else ""
+    rules_html = f"""
+    <div class="panel">
+      <h2>{html.escape(title_prefix)} ({html.escape(str(genome.get('direction', '')))}{island_badge})</h2>
+      <p><b>Entry Long:</b></p>
+      <pre>{html.escape(expr_to_pseudocode(genome.get('entry_long')))}</pre>
+      <p><b>Entry Short:</b></p>
+      <pre>{html.escape(expr_to_pseudocode(genome.get('entry_short')))}</pre>
+      <p><b>Stop Loss:</b> {html.escape(format_stop_spec(risk.get('stop_loss')))} |
+         <b>Take Profit:</b> {html.escape(format_stop_spec(risk.get('take_profit')))} |
+         <b>Trailing:</b> {html.escape(format_stop_spec(risk.get('trailing_stop')))} |
+         <b>Breakeven:</b> {html.escape(format_stop_spec(risk.get('breakeven_trigger')))}</p>
+      <p><b>Session Window (min of day):</b> {sess.get('entry_start_min', 0)} - {sess.get('entry_end_min', 1439)} |
+         <b>EOD flat:</b> {sess.get('eod_flat_min')}</p>
+    </div>
+    """
+
+    if split_bundles:
+        ordered_keys = [("train", "In-Sample (Train)")]
+        if split_bundles.get("val"):
+            ordered_keys.append(("val", "Validation (OOS)"))
+        if show_oos and split_bundles.get("test"):
+            ordered_keys.append(("test", "Test (Holdout)"))
+
+        sub_btns: list[str] = []
+        sub_panels: list[str] = []
+        for idx_sub, (skey, slabel) in enumerate(ordered_keys):
+            bundle = split_bundles.get(skey)
+            if not bundle:
+                continue
+            sub_id = f"subtab-{strat_uid}-{skey}"
+            active_cls = " active" if idx_sub == 0 else ""
+            sub_btns.append(
+                f'<button class="subtab-btn{active_cls}" data-subtab="{sub_id}" '
+                f'onclick="openSubTab(\'subgrp-{strat_uid}\', \'{sub_id}\')">{html.escape(slabel)}</button>'
+            )
+            sub_body = _render_split_analysis_html(
+                splits_metrics=[(slabel, bundle.get("metrics"))],
+                initial_capital=initial_capital,
+                equity_segments=bundle.get("equity_segments"),
+                trades=bundle.get("trades"),
+                monte_carlo=bundle.get("monte_carlo"),
+                sensitivity=bundle.get("sensitivity"),
+                synthetic_validation=bundle.get("synthetic_validation"),
+                include_plotlyjs=include_plotlyjs,
+                plotly_state=plotly_state,
+            )
+            sub_panels.append(f'<div id="{sub_id}" class="subtab-panel{active_cls}">{sub_body}</div>')
+
+        return (
+            rules_html
+            + f'<div id="subgrp-{strat_uid}" class="subtabs-wrap">'
+            + f'<div class="subtabs-bar">{"".join(sub_btns)}</div>'
+            + "".join(sub_panels)
+            + "</div>"
+        )
+
+    legacy_body = _render_split_analysis_html(
+        splits_metrics=splits_metrics,
+        initial_capital=initial_capital,
+        equity_segments=equity_segments,
+        trades=trades,
+        monte_carlo=monte_carlo,
+        sensitivity=sensitivity,
+        synthetic_validation=synthetic_validation,
+        include_plotlyjs=include_plotlyjs,
+        plotly_state=plotly_state,
+    )
+    return rules_html + legacy_body
 
 
 def _filter_synthetic_for_report(
@@ -570,6 +637,9 @@ def build_html_report(
                 title_prefix=f"Strategy #{rank}",
                 island_name=isl,
                 synthetic_validation=_filter_synthetic_for_report(s.get("synthetic_validation"), resolved_show_oos),
+                split_bundles=s.get("split_bundles"),
+                show_oos=resolved_show_oos,
+                strat_uid=f"s{rank}",
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
 
@@ -592,6 +662,21 @@ def build_html_report(
           const btn = document.querySelector('.tab-btn[data-tab="' + tabId + '"]');
           if (btn) btn.classList.add('active');
           window.scrollTo({ top: 0, behavior: 'smooth' });
+        }
+        function openSubTab(groupId, subTabId) {
+          const grp = document.getElementById(groupId);
+          if (!grp) return;
+          grp.querySelectorAll('.subtab-panel').forEach(p => p.classList.remove('active'));
+          grp.querySelectorAll('.subtab-btn').forEach(b => b.classList.remove('active'));
+          const sp = document.getElementById(subTabId);
+          if (sp) {
+            sp.classList.add('active');
+            if (window.Plotly) {
+              sp.querySelectorAll('.plotly-graph-div').forEach(gd => Plotly.Plots.resize(gd));
+            }
+          }
+          const sb = grp.querySelector('.subtab-btn[data-subtab="' + subTabId + '"]');
+          if (sb) sb.classList.add('active');
         }
         </script>
         """
@@ -660,6 +745,12 @@ def build_html_report(
   .tab-btn.active {{ background: #1e40af; color: #fff; border-color: #1e40af; }}
   .tab-panel {{ display: none; }}
   .tab-panel.active {{ display: block; }}
+  .subtabs-bar {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }}
+  .subtab-btn {{ border: 1px solid #cbd5e1; background: #f8fafc; color: #334155; padding: 7px 14px; border-radius: 7px; font-weight: 600; font-size: 13px; cursor: pointer; transition: all 0.15s; }}
+  .subtab-btn:hover {{ background: #e2e8f0; }}
+  .subtab-btn.active {{ background: #0f766e; color: #fff; border-color: #0f766e; }}
+  .subtab-panel {{ display: none; }}
+  .subtab-panel.active {{ display: block; }}
   .open-btn {{ border: 1px solid #1e40af; background: #eff6ff; color: #1e40af; padding: 4px 10px; border-radius: 6px; font-weight: 600; font-size: 12px; cursor: pointer; }}
   .open-btn:hover {{ background: #1e40af; color: #fff; }}
   .panel {{ background: #fff; border-radius: 10px; padding: 18px; margin-bottom: 20px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }}
