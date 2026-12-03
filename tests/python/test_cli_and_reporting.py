@@ -795,9 +795,9 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
     ss_rows = json.loads((run_dir / "strategies_summary.json").read_text(encoding="utf-8"))
     ss_synth = ss_rows[0]["synthetic_summary"]
     assert ss_synth is not None
-    val_synth = sv_data["periods"]["OOS (Val)"]["synthetic"]
-    assert abs(ss_synth["mean"] - val_synth["sharpe"]["mean"]) < 1e-9
-    assert abs(ss_synth["profitable_pct"] - val_synth["profitable_pct"]) < 1e-9
+    is_synth = sv_data["periods"]["IS (Train)"]["synthetic"]
+    assert abs(ss_synth["mean"] - is_synth["sharpe"]["mean"]) < 1e-9
+    assert abs(ss_synth["profitable_pct"] - is_synth["profitable_pct"]) < 1e-9
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Multi-Period Synthetic Validation" in html_text
     assert "Profit Factor: Real vs. Synthetic" in html_text

@@ -657,14 +657,14 @@ def run_experiment(
         synth_summary = None
         if synth_val_res is not None:
             periods = synth_val_res.get("periods", {})
-            target_period = periods.get("OOS (Val)") or periods.get("IS (Train)")
+            target_period = periods.get("IS (Train)") or periods.get("OOS (Val)")
             if target_period:
                 s_data = target_period.get("synthetic") or {}
                 r_data = target_period.get("real") or {}
                 metric_key = (
-                    cfg.validation.filters.synthetic.ranking_metric
-                    if (val_range is not None and cfg.validation.filters.enabled and cfg.validation.filters.synthetic.enabled)
-                    else cfg.in_sample.filters.synthetic.ranking_metric
+                    cfg.in_sample.filters.synthetic.ranking_metric
+                    if cfg.in_sample.filters.synthetic.enabled
+                    else cfg.validation.filters.synthetic.ranking_metric
                 )
                 metric_stats = s_data.get(metric_key) or {}
                 mean_val = float(metric_stats.get("mean", 0.0))
@@ -672,6 +672,7 @@ def run_experiment(
                 real_val = float(r_data.get(metric_key, 0.0))
                 zscore = (real_val - mean_val) / std_val if std_val > 1e-9 else 0.0
                 synth_summary = {
+                    "period": "IS (Train)",
                     "metric": metric_key,
                     "mean": mean_val,
                     "std": std_val,

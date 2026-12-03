@@ -189,7 +189,7 @@ def _top_strategies_table_html(
         if has_synth and not show_oos:
             sv = s.get("synthetic_validation") or {}
             periods = sv.get("periods") or {}
-            p = periods.get("OOS (Val)") or periods.get("IS (Train)") or {}
+            p = periods.get("IS (Train)") or periods.get("OOS (Val)") or {}
             sd = p.get("synthetic") or {}
             rd = p.get("real") or {}
             if sd:
@@ -245,9 +245,8 @@ def _top_strategies_table_html(
         has_val = any(s.get("val_metrics") for s in top_strategies)
         scope = "Val" if has_val else "Train"
         scope_full = "Validation (OOS)" if has_val else "In-Sample (Train)"
-        synth_scope_full = "OOS (Val)" if has_val else "IS (Train)"
         synth_group = (
-            f"<th colspan='3' class='num' style='border-left:1px solid #cbd5e1;'>Synthetic ({synth_scope_full})</th>"
+            "<th colspan='3' class='num' style='border-left:1px solid #cbd5e1;'>Synthetic (IS (Train))</th>"
             if has_synth
             else ""
         )
