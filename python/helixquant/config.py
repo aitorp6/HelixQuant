@@ -495,8 +495,8 @@ class InSampleModel(BaseModel):
 
     @model_validator(mode="after")
     def _validate_is(self) -> "InSampleModel":
-        if self.pct <= 0.0 or self.pct >= 1.0:
-            raise ValueError(f"in_sample.pct must be in (0, 1), got {self.pct}")
+        if self.pct <= 0.0 or self.pct > 1.0:
+            raise ValueError(f"in_sample.pct must be in (0, 1], got {self.pct}")
         return self
 
 

@@ -31,6 +31,16 @@ def test_invalid_splits_rejected():
     )
     assert rc_ok.in_sample.pct + rc_ok.effective_val_pct == 1.0
 
+    # 1.0 in IS is valid when validation.enabled=False and test.enabled=False
+    rc_full_is = RunConfig(
+        data=DataConfig(csv_path="data/MES_PriceData_15min.csv"),
+        in_sample=InSampleModel(pct=1.0),
+        validation=ValidationModel(enabled=False, pct=0.25),
+        test=TestModel(enabled=False),
+    )
+    assert rc_full_is.in_sample.pct == 1.0
+    assert rc_full_is.effective_val_pct == 0.0
+
     # Rejected when test.enabled=True or sum > 1.0
     with pytest.raises(ValueError):
         RunConfig(
