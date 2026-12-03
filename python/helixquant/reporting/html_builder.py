@@ -182,7 +182,7 @@ def _top_strategies_table_html(
         tr = s.get("train_metrics") or {}
         va = s.get("val_metrics") or {}
         te = s.get("test_metrics") or {}
-        focus = te if show_oos else (va if va else tr)
+        focus = te if show_oos else tr
         val_cell = f"${va.get('net_profit', 0):,.2f}" if va else "-"
 
         synth_cols = ""
@@ -208,7 +208,7 @@ def _top_strategies_table_html(
                 synth_cols = "<td class='num'>-</td><td class='num'>-</td><td class='num'>-</td>"
 
         if show_oos:
-            extra_cols = f"<td class='num'>{val_cell}</td>"
+            extra_cols = f"<td class='num'>${tr.get('net_profit', 0):,.2f}</td><td class='num'>{val_cell}</td>"
         else:
             extra_cols = ""
 
@@ -217,7 +217,6 @@ def _top_strategies_table_html(
             f"<td><b>#{rank}</b></td>"
             f"<td><code>{html.escape(str(isl))}</code></td>"
             f"<td class='num'>{s.get('fitness', 0):.3f}</td>"
-            f"<td class='num'>${tr.get('net_profit', 0):,.2f}</td>"
             f"{extra_cols}"
             f"<td class='num'><b>${focus.get('net_profit', 0):,.2f}</b></td>"
             f"<td class='num'>{focus.get('sharpe', 0):.2f}</td>"
@@ -242,9 +241,6 @@ def _top_strategies_table_html(
             "<th class='num'>Test Trades (L/S)</th><th>Details</th>"
         )
     else:
-        has_val = any(s.get("val_metrics") for s in top_strategies)
-        scope = "Val" if has_val else "Train"
-        scope_full = "Validation (OOS)" if has_val else "In-Sample (Train)"
         synth_group = (
             "<th colspan='3' class='num' style='border-left:1px solid #cbd5e1;'>Synthetic (IS (Train))</th>"
             if has_synth
@@ -253,8 +249,7 @@ def _top_strategies_table_html(
         group_row = (
             "<tr>"
             "<th colspan='2'></th>"
-            "<th colspan='2' class='num' style='border-left:1px solid #cbd5e1;'>In-Sample (Train)</th>"
-            f"<th colspan='7' class='num' style='border-left:1px solid #cbd5e1;'>{scope_full}</th>"
+            "<th colspan='8' class='num' style='border-left:1px solid #cbd5e1;'>In-Sample (Train)</th>"
             f"{synth_group}"
             "<th></th>"
             "</tr>"
@@ -265,12 +260,11 @@ def _top_strategies_table_html(
             else ""
         )
         headers = (
-            f"<th>Rank</th><th>Island</th><th class='num'>Train Fit</th>"
-            f"<th class='num'>Train Net</th>"
-            f"<th class='num'>{scope} Net</th><th class='num'>{scope} Sharpe</th>"
-            f"<th class='num'>{scope} Calmar</th><th class='num'>{scope} PF</th>"
-            f"<th class='num'>{scope} DD%</th><th class='num'>{scope} WR</th>"
-            f"<th class='num'>{scope} Trades (L/S)</th>{synth_hdrs}<th>Details</th>"
+            "<th>Rank</th><th>Island</th><th class='num'>Train Fit</th>"
+            "<th class='num'>Train Net</th><th class='num'>Train Sharpe</th>"
+            "<th class='num'>Train Calmar</th><th class='num'>Train PF</th>"
+            "<th class='num'>Train DD%</th><th class='num'>Train WR</th>"
+            f"<th class='num'>Train Trades (L/S)</th>{synth_hdrs}<th>Details</th>"
         )
 
     return f"""

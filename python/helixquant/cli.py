@@ -462,37 +462,31 @@ def run(
         )
 
     if strat_rows:
-        has_val = any(r.get("val_metrics") for r in strat_rows)
         has_synth = any(r.get("synthetic_summary") for r in strat_rows)
-        scope = "Val" if has_val else "Train"
-        res_table = Table(title=f"Top {len(strat_rows)} Strategies (Research Summary — OOS Locked)")
+        res_table = Table(title=f"Top {len(strat_rows)} Strategies (In-Sample Summary)")
         res_table.add_column("Rank", justify="right")
         res_table.add_column("Island")
         res_table.add_column("Train Fit", justify="right")
         res_table.add_column("Train Net", justify="right")
-        res_table.add_column(f"{scope} Net", justify="right")
-        res_table.add_column(f"{scope} Sharpe", justify="right")
-        res_table.add_column(f"{scope} PF", justify="right")
-        res_table.add_column(f"{scope} DD%", justify="right")
-        res_table.add_column(f"{scope} Trades", justify="right")
+        res_table.add_column("Train Sharpe", justify="right")
+        res_table.add_column("Train PF", justify="right")
+        res_table.add_column("Train DD%", justify="right")
+        res_table.add_column("Train Trades", justify="right")
         if has_synth:
             res_table.add_column("IS Synth Mean", justify="right")
             res_table.add_column("IS Synth Z", justify="right")
             res_table.add_column("IS Synth %+", justify="right")
         for r in strat_rows:
             tr = r.get("train_metrics") or {}
-            va = r.get("val_metrics") or {}
-            focus = va if va else tr
             row_vals = [
                 f"#{r.get('rank', '')}",
                 str(r.get("island_name") or "-"),
                 f"{float(r.get('fitness', 0.0)):.3f}",
                 f"${float(tr.get('net_profit', 0.0)):,.0f}",
-                f"${float(focus.get('net_profit', 0.0)):,.0f}",
-                f"{float(focus.get('sharpe', 0.0)):.2f}",
-                f"{float(focus.get('profit_factor', 0.0)):.2f}",
-                f"{float(focus.get('max_drawdown_pct', 0.0)):.2f}%",
-                f"{int(focus.get('total_trades', 0))} ({int(focus.get('long_trades', 0))}L/{int(focus.get('short_trades', 0))}S)",
+                f"{float(tr.get('sharpe', 0.0)):.2f}",
+                f"{float(tr.get('profit_factor', 0.0)):.2f}",
+                f"{float(tr.get('max_drawdown_pct', 0.0)):.2f}%",
+                f"{int(tr.get('total_trades', 0))} ({int(tr.get('long_trades', 0))}L/{int(tr.get('short_trades', 0))}S)",
             ]
             if has_synth:
                 ss = r.get("synthetic_summary") or {}

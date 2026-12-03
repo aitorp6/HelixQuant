@@ -525,8 +525,13 @@ def build_top_strategies_comparison_chart(
                 if "Test" in seg_name and pts:
                     chosen = (seg_name, pts)
                     break
+        else:
+            for seg_name, pts, _color in segs:
+                if "Train" in seg_name and pts:
+                    chosen = (seg_name, pts)
+                    break
         if chosen is None and segs:
-            for seg_name, pts, _color in reversed(segs):
+            for seg_name, pts, _color in segs:
                 if (not show_oos and "Test" in seg_name) or not pts:
                     continue
                 chosen = (seg_name, pts)
@@ -547,7 +552,7 @@ def build_top_strategies_comparison_chart(
     chart_title = (
         "Out-of-Sample (Test) PnL Comparison — Top Strategies ($)"
         if show_oos
-        else "Validation / IS PnL Comparison — Top Strategies ($)"
+        else "In-Sample (Train) PnL Comparison — Top Strategies ($)"
     )
     fig.update_layout(
         title=chart_title,
