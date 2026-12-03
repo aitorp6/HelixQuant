@@ -58,20 +58,34 @@ fn split_dataset_indices(
     symbol: Option<&str>,
 ) -> PyResult<String> {
     let md = load_csv(csv_path, symbol).map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
-    let splits = md
-        .split_chronological(train_pct, val_pct)
-        .map_err(|e| PyValueError::new_err(e.to_string()))?;
-    let t_len = splits.train.len();
-    let (val_range, test_start) = if let Some(v) = &splits.val {
-        (Some([t_len, t_len + v.len()]), t_len + v.len())
+    if train_pct <= 0.0 || val_pct < 0.0 || train_pct + val_pct > 1.0 + 1e-9 {
+        return Err(PyValueError::new_err(format!(
+            "Invalid split percentages: train={train_pct}, val={val_pct}"
+        )));
+    }
+    let n = md.len();
+    if n < 10 {
+        return Err(PyValueError::new_err("Dataset too small to split"));
+    }
+    let train_end = ((n as f64) * train_pct).round() as usize;
+    let val_end = if val_pct > 0.0 {
+        (((n as f64) * (train_pct + val_pct)).round() as usize).min(n)
     } else {
-        (None, t_len)
+        train_end
+    };
+    if train_end == 0 || (val_pct > 0.0 && val_end <= train_end) {
+        return Err(PyValueError::new_err("Split boundaries produce empty partition"));
+    }
+    let val_range = if val_pct > 0.0 {
+        Some([train_end, val_end])
+    } else {
+        None
     };
     let out = serde_json::json!({
-        "total_rows": md.len(),
-        "train": [0usize, t_len],
+        "total_rows": n,
+        "train": [0usize, train_end],
         "val": val_range,
-        "test": [test_start, md.len()],
+        "test": [val_end, n],
     });
     serde_json::to_string(&out).map_err(|e| PyRuntimeError::new_err(e.to_string()))
 }

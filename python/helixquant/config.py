@@ -672,9 +672,14 @@ class RunConfig(BaseModel):
     @model_validator(mode="after")
     def _validate_stages_and_islands(self) -> "RunConfig":
         total = self.in_sample.pct + self.effective_val_pct
-        if total >= 1.0:
+        if self.test.enabled:
+            if total >= 1.0 - 1e-9:
+                raise ValueError(
+                    f"Invalid split percentages when test.enabled=true: in_sample.pct={self.in_sample.pct} + val_pct={self.effective_val_pct} must be < 1.0"
+                )
+        elif total > 1.0 + 1e-9:
             raise ValueError(
-                f"Invalid split percentages: in_sample.pct={self.in_sample.pct} + val_pct={self.effective_val_pct} must be < 1.0 (remainder is held out for Test)"
+                f"Invalid split percentages: in_sample.pct={self.in_sample.pct} + val_pct={self.effective_val_pct} must be <= 1.0"
             )
 
         if self.uses_synthetic_bank and not self.data.synthetic_bank_path:

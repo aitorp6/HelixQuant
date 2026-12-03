@@ -20,8 +20,25 @@ def test_load_sample_configs():
 
 
 def test_invalid_splits_rejected():
-    from helixquant.config import InSampleModel, RunConfig, ValidationModel
+    from helixquant.config import InSampleModel, RunConfig, TestModel, ValidationModel
 
+    # 0.75 + 0.25 = 1.0 is valid when test.enabled=False
+    rc_ok = RunConfig(
+        data=DataConfig(csv_path="data/MES_PriceData_15min.csv"),
+        in_sample=InSampleModel(pct=0.75),
+        validation=ValidationModel(enabled=True, pct=0.25),
+        test=TestModel(enabled=False),
+    )
+    assert rc_ok.in_sample.pct + rc_ok.effective_val_pct == 1.0
+
+    # Rejected when test.enabled=True or sum > 1.0
+    with pytest.raises(ValueError):
+        RunConfig(
+            data=DataConfig(csv_path="data/MES_PriceData_15min.csv"),
+            in_sample=InSampleModel(pct=0.75),
+            validation=ValidationModel(enabled=True, pct=0.25),
+            test=TestModel(enabled=True),
+        )
     with pytest.raises(ValueError):
         RunConfig(
             data=DataConfig(csv_path="data/MES_PriceData_15min.csv"),
