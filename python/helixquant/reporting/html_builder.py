@@ -173,8 +173,17 @@ def _hof_table_html(candidates: list[dict[str, Any]] | None) -> str:
 def _top_strategies_table_html(
     top_strategies: list[dict[str, Any]],
     show_oos: bool = False,
+    synthetic_ranking_metric: str | None = None,
 ) -> str:
-    has_synth = any(s.get("synthetic_validation") for s in top_strategies)
+    has_synth = any(s.get("synthetic_validation") or s.get("synthetic_summary") for s in top_strategies)
+    resolved_metric = next(
+        (
+            str((s.get("synthetic_summary") or {}).get("metric"))
+            for s in top_strategies
+            if (s.get("synthetic_summary") or {}).get("metric")
+        ),
+        synthetic_ranking_metric or "sharpe",
+    )
     rows = []
     for s in top_strategies:
         rank = s["rank"]
@@ -187,20 +196,41 @@ def _top_strategies_table_html(
 
         synth_cols = ""
         if has_synth and not show_oos:
+            ss = s.get("synthetic_summary") or {}
             sv = s.get("synthetic_validation") or {}
             periods = sv.get("periods") or {}
             p = periods.get("IS (Train)") or periods.get("OOS (Val)") or {}
             sd = p.get("synthetic") or {}
             rd = p.get("real") or {}
-            if sd:
-                sharpe_stats = sd.get("sharpe") or {}
-                s_mean = float(sharpe_stats.get("mean", 0.0))
-                s_std = float(sharpe_stats.get("std", 0.0))
-                r_val = float(rd.get("sharpe", 0.0))
+            metric_key = str(ss.get("metric") or resolved_metric)
+            if ss:
+                s_mean = float(ss.get("mean", 0.0))
+                z = float(ss.get("zscore", 0.0))
+                pct_pos = float(ss.get("profitable_pct", 0.0))
+                mean_str = (
+                    f"${s_mean:,.0f}"
+                    if metric_key == "net_profit"
+                    else (f"{s_mean:.0f}" if metric_key == "total_trades" else f"{s_mean:.2f}")
+                )
+                synth_cols = (
+                    f"<td class='num'>{mean_str}</td>"
+                    f"<td class='num'>{z:+.2f}</td>"
+                    f"<td class='num'>{pct_pos:.0f}%</td>"
+                )
+            elif sd:
+                m_stats = sd.get(metric_key) or sd.get("sharpe") or {}
+                s_mean = float(m_stats.get("mean", 0.0))
+                s_std = float(m_stats.get("std", 0.0))
+                r_val = float(rd.get(metric_key, rd.get("sharpe", 0.0)))
                 z = (r_val - s_mean) / s_std if s_std > 1e-9 else 0.0
                 pct_pos = float(sd.get("profitable_pct", 0.0))
+                mean_str = (
+                    f"${s_mean:,.0f}"
+                    if metric_key == "net_profit"
+                    else (f"{s_mean:.0f}" if metric_key == "total_trades" else f"{s_mean:.2f}")
+                )
                 synth_cols = (
-                    f"<td class='num'>{s_mean:.2f}</td>"
+                    f"<td class='num'>{mean_str}</td>"
                     f"<td class='num'>{z:+.2f}</td>"
                     f"<td class='num'>{pct_pos:.0f}%</td>"
                 )
@@ -242,7 +272,8 @@ def _top_strategies_table_html(
         )
     else:
         synth_group = (
-            "<th colspan='3' class='num' style='border-left:1px solid #cbd5e1;'>Synthetic (IS (Train))</th>"
+            f"<th colspan='3' class='num' style='border-left:1px solid #cbd5e1;'>"
+            f"Synthetic (IS (Train) &middot; {html.escape(resolved_metric)})</th>"
             if has_synth
             else ""
         )
@@ -599,7 +630,11 @@ def build_html_report(
             global_figs.append(comp_fig)
 
         overview_html = (
-            _top_strategies_table_html(top_strategies, show_oos=resolved_show_oos)
+            _top_strategies_table_html(
+                top_strategies,
+                show_oos=resolved_show_oos,
+                synthetic_ranking_metric=summary.get("synthetic_ranking_metric"),
+            )
             + _render_figs_html(global_figs, include_plotlyjs, plotly_state)
             + _hof_table_html(hall_of_fame or pareto)
         )

@@ -1123,3 +1123,114 @@ def test_synthetic_retry_until_top_n_fallback(tmp_path: Path):
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Strict Synthetic Filter Fallback" in html_text
     assert "Test (Out-of-Sample) Disabled" in html_text
+
+
+def test_sensitivity_six_metrics_and_global_summary_ranking_metric():
+    from helixquant.reporting import build_html_report
+    from helixquant.reporting.charts import build_sensitivity_chart
+
+    sens = {
+        "base_net_profit": 1200.0,
+        "base_sharpe": 1.4,
+        "base_profit_factor": 1.6,
+        "base_max_drawdown_pct": 4.2,
+        "base_calmar": 2.1,
+        "base_total_trades": 45,
+        "profitable_ratio": 1.0,
+        "sharpe_stability": 0.95,
+        "points": [
+            {
+                "label": "Indicators -10%",
+                "perturbation_pct": -0.1,
+                "net_profit": 1000.0,
+                "sharpe": 1.2,
+                "profit_factor": 1.5,
+                "max_drawdown_pct": 5.0,
+                "calmar": 1.8,
+                "total_trades": 42,
+            },
+            {
+                "label": "Indicators +10%",
+                "perturbation_pct": 0.1,
+                "net_profit": 1350.0,
+                "sharpe": 1.5,
+                "profit_factor": 1.7,
+                "max_drawdown_pct": 3.8,
+                "calmar": 2.3,
+                "total_trades": 46,
+            },
+        ],
+    }
+    fig = build_sensitivity_chart(sens)
+    assert fig is not None
+    assert len(fig.data) == 6
+    titles = [a.text for a in fig.layout.annotations]
+    for expected in [
+        "Net Profit ($) Under Perturbation",
+        "Sharpe Ratio Under Perturbation",
+        "Profit Factor Under Perturbation",
+        "Max Drawdown (%) Under Perturbation",
+        "Calmar Ratio Under Perturbation",
+        "Total Trades Under Perturbation",
+    ]:
+        assert expected in titles
+
+    genome = {
+        "direction": "LongOnly",
+        "entry_long": {"kind": "Rising", "series": {"indicator": "SMA", "params": [20.0]}, "bars": 2},
+        "risk": {"stop_loss": {"kind": "Ticks", "value": 40}, "take_profit": {"kind": "Ticks", "value": 80}},
+    }
+    tr = {
+        "net_profit": 1200.0,
+        "sharpe": 1.4,
+        "calmar": 2.1,
+        "profit_factor": 1.6,
+        "max_drawdown_pct": 4.2,
+        "win_rate": 0.55,
+        "total_trades": 45,
+        "long_trades": 45,
+        "short_trades": 0,
+    }
+    top_strategies = [
+        {
+            "rank": 1,
+            "island_name": "isl_a",
+            "fitness": 1.25,
+            "genome": genome,
+            "train_metrics": tr,
+            "val_metrics": None,
+            "test_metrics": None,
+            "sensitivity": sens,
+            "synthetic_summary": {
+                "period": "IS (Train)",
+                "metric": "calmar",
+                "mean": 3.45,
+                "std": 0.5,
+                "real": 2.1,
+                "zscore": -2.70,
+                "profitable_pct": 88.0,
+            },
+            "synthetic_validation": {
+                "periods": {
+                    "IS (Train)": {
+                        "real": {"sharpe": 1.4, "calmar": 2.1},
+                        "synthetic": {
+                            "sharpe": {"mean": 0.5, "std": 0.2},
+                            "calmar": {"mean": 3.45, "std": 0.5},
+                            "profitable_pct": 88.0,
+                        },
+                    }
+                }
+            },
+        }
+    ]
+    html_str = build_html_report(
+        summary={"experiment_name": "test_synth_metric", "synthetic_ranking_metric": "calmar"},
+        best_genome=genome,
+        top_strategies=top_strategies,
+        include_plotlyjs=False,
+    )
+    assert "Synthetic (IS (Train) &middot; calmar)" in html_str
+    assert ">3.45<" in html_str
+    assert ">-2.70<" in html_str
+    assert ">88%<" in html_str

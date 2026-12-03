@@ -728,6 +728,7 @@ def run_experiment(
                 "monte_carlo": mc_res,
                 "sensitivity": sens_res,
                 "synthetic_validation": synth_val_res,
+                "synthetic_summary": synth_summary,
                 "split_bundles": split_bundles,
             }
         )
@@ -768,6 +769,15 @@ def run_experiment(
         "best_island": primary.get("island_name"),
         "test_enabled": cfg.test.enabled,
         "show_oos": show_oos,
+        "synthetic_ranking_metric": (
+            cfg.in_sample.filters.synthetic.ranking_metric
+            if cfg.in_sample.filters.synthetic.enabled
+            else (
+                cfg.validation.filters.synthetic.ranking_metric
+                if cfg.validation.filters.synthetic.enabled
+                else None
+            )
+        ),
         "train_metrics": primary["train_metrics"],
         "val_metrics": primary["val_metrics"],
         "test_metrics": primary["test_metrics"],

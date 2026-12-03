@@ -240,25 +240,45 @@ def build_sensitivity_chart(sens: dict[str, Any]) -> go.Figure | None:
     if not pts:
         return None
     labels = [p["label"] for p in pts]
-    sharpes = [p["sharpe"] for p in pts]
-    profits = [p["net_profit"] for p in pts]
-    fig = make_subplots(rows=1, cols=2, subplot_titles=("Sharpe Under Perturbation", "Net Profit ($) Under Perturbation"))
-    fig.add_trace(
-        go.Bar(x=labels, y=sharpes, marker_color=["#2ca02c" if s > 0 else "#d62728" for s in sharpes], name="Sharpe"),
-        row=1,
-        col=1,
+    metric_specs = [
+        ("net_profit", "base_net_profit", "Net Profit ($)", lambda v: "#2ca02c" if v > 0 else "#d62728"),
+        ("sharpe", "base_sharpe", "Sharpe Ratio", lambda v: "#2ca02c" if v > 0 else "#d62728"),
+        ("profit_factor", "base_profit_factor", "Profit Factor", lambda v: "#2ca02c" if v >= 1.0 else "#d62728"),
+        ("max_drawdown_pct", "base_max_drawdown_pct", "Max Drawdown (%)", lambda _v: "#ff7f0e"),
+        ("calmar", "base_calmar", "Calmar Ratio", lambda v: "#2ca02c" if v > 0 else "#d62728"),
+        ("total_trades", "base_total_trades", "Total Trades", lambda _v: "#7f7f7f"),
+    ]
+    fig = make_subplots(
+        rows=2,
+        cols=3,
+        subplot_titles=[f"{title} Under Perturbation" for _, _, title, _ in metric_specs],
+        horizontal_spacing=0.08,
+        vertical_spacing=0.22,
     )
-    fig.add_hline(y=sens.get("base_sharpe", 0.0), line_dash="dash", line_color="#1f77b4", row=1, col=1)
-    fig.add_trace(
-        go.Bar(x=labels, y=profits, marker_color=["#2ca02c" if v > 0 else "#d62728" for v in profits], name="Net Profit"),
-        row=1,
-        col=2,
-    )
-    fig.add_hline(y=sens.get("base_net_profit", 0.0), line_dash="dash", line_color="#1f77b4", row=1, col=2)
+    for idx, (key, base_key, title, color_fn) in enumerate(metric_specs):
+        row = idx // 3 + 1
+        col = idx % 3 + 1
+        vals = [float(p.get(key, 0.0)) for p in pts]
+        colors = [color_fn(v) for v in vals]
+        fig.add_trace(
+            go.Bar(x=labels, y=vals, marker_color=colors, name=title),
+            row=row,
+            col=col,
+        )
+        if base_key in sens:
+            fig.add_hline(
+                y=float(sens.get(base_key, 0.0)),
+                line_dash="dash",
+                line_color="#1f77b4",
+                row=row,
+                col=col,
+            )
+    fig.update_xaxes(tickangle=-30)
     fig.update_layout(
         title=f"Parameter Sensitivity Analysis (Profitable: {sens['profitable_ratio']*100:.0f}%)",
         template="plotly_white",
-        height=380,
+        height=680,
+        margin=dict(t=80, b=70),
         showlegend=False,
     )
     return fig

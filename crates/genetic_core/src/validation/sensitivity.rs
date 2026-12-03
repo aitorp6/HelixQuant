@@ -32,6 +32,8 @@ pub struct SensitivityPoint {
     pub sharpe: f64,
     pub profit_factor: f64,
     pub max_drawdown_pct: f64,
+    #[serde(default)]
+    pub calmar: f64,
     pub total_trades: usize,
 }
 
@@ -39,6 +41,14 @@ pub struct SensitivityPoint {
 pub struct SensitivityReport {
     pub base_net_profit: f64,
     pub base_sharpe: f64,
+    #[serde(default)]
+    pub base_profit_factor: f64,
+    #[serde(default)]
+    pub base_max_drawdown_pct: f64,
+    #[serde(default)]
+    pub base_calmar: f64,
+    #[serde(default)]
+    pub base_total_trades: usize,
     pub points: Vec<SensitivityPoint>,
     pub profitable_ratio: f64,
     pub sharpe_stability: f64,
@@ -147,6 +157,7 @@ pub fn run_sensitivity(
             sharpe: r_ind.metrics.sharpe,
             profit_factor: r_ind.metrics.profit_factor,
             max_drawdown_pct: r_ind.metrics.max_drawdown_pct,
+            calmar: r_ind.metrics.calmar,
             total_trades: r_ind.metrics.total_trades,
         });
 
@@ -162,6 +173,7 @@ pub fn run_sensitivity(
             sharpe: r_risk.metrics.sharpe,
             profit_factor: r_risk.metrics.profit_factor,
             max_drawdown_pct: r_risk.metrics.max_drawdown_pct,
+            calmar: r_risk.metrics.calmar,
             total_trades: r_risk.metrics.total_trades,
         });
     }
@@ -182,6 +194,10 @@ pub fn run_sensitivity(
     Ok(SensitivityReport {
         base_net_profit: base_res.metrics.net_profit,
         base_sharpe: base_res.metrics.sharpe,
+        base_profit_factor: base_res.metrics.profit_factor,
+        base_max_drawdown_pct: base_res.metrics.max_drawdown_pct,
+        base_calmar: base_res.metrics.calmar,
+        base_total_trades: base_res.metrics.total_trades,
         points,
         profitable_ratio,
         sharpe_stability,
