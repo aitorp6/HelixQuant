@@ -187,3 +187,42 @@ All modes first enforce a **quality gate** on Validation: `total_trades >= min_t
 In all modes, the **Test** split remains untouched during evolution and ranking.
 
 - **`retry_until_top_n: true`** (with `max_seed_retries: 5`): When `rank_hof_by_synthetic: true` and an evolution run yields fewer than `top_n_strategies` passing (and deduplicated/uncorrelated) strategies, HelixQuant automatically launches additional evolution runs with fresh random seeds, **accumulating** passing strategies into a shared pool until `top_n_strategies` is filled or `max_seed_retries` is reached. If zero candidates pass after all retries under `strict_discard: true`, HelixQuant returns the single best fallback candidate with an explicit warning in the CLI and HTML report.
+
+---
+
+## Benchmarks & Anti-Overfitting Statistics (DSR, Buy & Hold, Random Entry)
+
+HelixQuant evaluates three complementary anti-overfitting benchmarks **independently on each active split** (`IS (Train)`, `Validation (OOS)`, and `Test` when unlocked) via `crates/genetic_core/src/validation/benchmarks.rs`:
+
+### 1. Probabilistic & Deflated Sharpe Ratio (PSR / DSR)
+
+Following Bailey & López de Prado, standard Sharpe ratios can be inflated both by **non-normal return tails** (negative skewness / fat tails) and **multiple testing** (evaluating thousands of candidates during evolution).
+
+From the strategy's daily equity returns $r_t$ over $T$ trading days, Rust computes sample daily Sharpe $\widehat{SR}$, skewness $\gamma_3$, raw kurtosis $\gamma_4$, and the Sharpe standard error:
+
+$$\sigma_{\widehat{SR}} = \sqrt{\frac{1 - \gamma_3 \widehat{SR} + \frac{\gamma_4 - 1}{4}\widehat{SR}^2}{T - 1}}$$
+
+- **Probabilistic Sharpe Ratio ($\text{PSR}(0)$):** Probability that the true Sharpe exceeds $0$:
+  $$\text{PSR}(0) = \Phi\!\left(\frac{\widehat{SR}}{\sigma_{\widehat{SR}}}\right) \times 100\%$$
+  *(Also computed against Buy & Hold's daily Sharpe as $\text{PSR vs B\&H}$).*
+- **Deflated Sharpe Ratio ($\text{DSR}$):** Adjusts the null threshold $SR_0$ upward for $N = \text{total\_evaluations}$ trials:
+  $$SR_0 = \sigma_{\text{trials}} \left[(1 - \gamma)\Phi^{-1}\!\left(1 - \frac{1}{N}\right) + \gamma\Phi^{-1}\!\left(1 - \frac{1}{Ne}\right)\right], \qquad \text{DSR} = \Phi\!\left(\frac{\widehat{SR} - SR_0}{\sigma_{\widehat{SR}}}\right) \times 100\%$$
+
+!!! note "Interpreting DSR in In-Sample vs. Out-of-Sample"
+    - **In-Sample (`IS`):** $N$ equals `total_evaluations` from the genetic search. Because GA candidates are correlated mutations rather than $N$ strictly independent strategies, In-Sample DSR acts as a **strict conservative lower bound** (especially on short datasets).
+    - **Out-of-Sample (`Validation` / `Test`):** Because no optimization is performed on OOS splits, $N = 1$ ($SR_0 = 0$), so $\text{DSR} = \text{PSR}$ directly measures statistical significance on unseen data ($\ge 95\%$ = strong).
+
+### 2. Buy & Hold Benchmark
+
+Simulates buying `contracts` at the first post-warmup bar's open (`Open[warmup_bars] + slippage`) and closing at the end of the slice (`Close[n - 1] - slippage`) with the same commission schedule, producing full `BacktestMetrics`, a daily equity curve overlay, and **`strategy_exposure_pct`** (% of bars the strategy is actually in the market vs. 100% for Buy & Hold).
+
+- **Intraday strategies (`5m` / `15m`):** Typically hold `5%–25%` exposure and skip overnight moves, so comparing **risk-adjusted ratios (`Sharpe`, `Calmar`, `Max DD%`)** is far more meaningful than raw `Net Profit`.
+- **Daily / Swing strategies (`1D`, e.g., `SPY` or `BTCUSD`):** Exposure and holding horizon are closer to Buy & Hold, so outperforming (or matching with substantially lower drawdown) in `Sharpe` and `Calmar` is a key sanity check.
+
+### 3. Random Entry Benchmark
+
+Measures how much alpha comes from the **AST entry rules** versus the **risk/session structure alone** (`StopLoss`, `TakeProfit`, `Breakeven`, `TrailingStop`, `max_bars_in_trade`, session hours, and `allowed_days_mask`):
+
+- Runs $M$ parallel simulations (`benchmarks.random_entry_simulations`, default `200`) in Rust/`rayon` using `ChaCha8Rng`.
+- Each simulation samples the **exact same count of `Long` and `Short` entries** uniformly at random from valid session bars and executes them through the exact same `OnBarClose` engine (`run_backtest_with_signals`).
+- Works uniformly for `LongOnly`, `LongShort`, `LongShortSymmetric`, and `ShortOnly`, reporting the strategy's percentile (`Beat X%`) and empirical $p$-value on `Sharpe`, `Net Profit`, and `Profit Factor`.

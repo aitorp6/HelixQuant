@@ -214,7 +214,7 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 
 ### `in_sample`, `validation`, `test`
 
-- **`in_sample`:** `pct` (`0.60`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance` — all optional `null` by default — plus optional `synthetic` center filter), and `strict_discard`.
+- **`in_sample`:** `pct` (`0.60`; up to `1.0` when `validation.enabled: false` and `test.enabled: false`, or `in_sample.pct + validation.pct <= 1.0` when `test.enabled: false`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance` — all optional `null` by default — plus optional `synthetic` center filter), and `strict_discard`.
 - **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance`, and/or `synthetic`), plus `strict_discard`.
 - **`test`:** `enabled` (`false` by default = Test split is never evaluated or touched) and `show_in_report` (`false` = OOS Lockbox Mode when `test.enabled: true`).
 
@@ -251,4 +251,5 @@ See [Metrics Reference](../reference/metrics.md), [Backtesting & Validation](val
 - **`walk_forward`:** `n_splits` (`5`), `train_ratio` (`0.70`), optional fixed `in_sample_bars` / `out_of_sample_bars`, and `anchored` (`false` = rolling, `true` = expanding).
 - **`monte_carlo`:** `simulations` (`1000`), `with_replacement` (`true`), `extra_slippage_ticks_max` (`1`), `trade_skip_prob` (`0.0`), `ruin_dd_pct` (`30.0`), `seed` (`42`; also supports `null` or `"random"` and saves the resolved seed to `config.yaml` and `summary.json`).
 - **`sensitivity`:** `perturbation_pcts` (`[-0.2, -0.1, 0.1, 0.2]`).
+- **`benchmarks`:** `enabled` (`true`), `random_entry_simulations` (`200`), `include_buy_and_hold` (`true`), `include_random_entry` (`true`), `include_dsr` (`true`), `seed` (`42`, `null`, or `"random"`). See [Backtesting & Validation](validation.md).
 - **Synthetic filters (`in_sample.filters.synthetic` & `validation.filters.synthetic`):** `enabled` (`false`), `ranking_mode` (`zscore` | `iqr` | `gaussian` | `blend`), `ranking_metric` (`sharpe` | `net_profit` | `calmar` | `profit_factor`), `max_zscore`, `min_trades` (`5`), `min_pf_quantile` (`null` | `mean` | `median` | `p25` | `p10`), and `min_pf` (`1.0`). See [Backtesting & Validation](validation.md).

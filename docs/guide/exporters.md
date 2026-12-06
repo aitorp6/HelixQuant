@@ -37,9 +37,8 @@ Generates a C# strategy under `namespace NinjaTrader.NinjaScript.Strategies`:
 
 - Sets `Calculate = Calculate.OnBarClose;` and `EntriesPerDirection = 1;`.
 - Exposes `[NinjaScriptProperty]` properties for `WarmupBars`, `EntryStartTime`, `EntryEndTime`, and `EodFlatTime` (formatted as NT8 `HHMMSS` integers).
-- Maps fixed-tick `StopLoss`, `TakeProfit`, and `TrailingStop` into `OnStateChange()` via `SetStopLoss` / `SetProfitTarget` / `SetTrailStop`, and emits dynamic `ATR(...)` calculations when `AtrMultiple` stops are used.
-- Recursively translates `BoolExpr` trees into NinjaTrader indicator calls (`EMA(Close, n)[shift]`, `RSI(Close, n, 1)[shift]`, `Bollinger(...)`, `MACD(...)`, `Stochastics(...)`, `MAX(High, n)`, `MIN(Low, n)`, etc.).
-- Automatically injects inline session-tracking fields and logic when strategies use `VWAP` or `PrevSessionHigh` / `PrevSessionLow`.
+- Uses **Managed explicit exit orders** (`ExitLongStopMarket`, `ExitLongLimit`, `ExitShortStopMarket`, `ExitShortLimit`) with a constant `signalName` (`"StopExit"` / `"TP"`) initialized in `OnExecutionUpdate` and updated in `OnBarUpdate`, ensuring full NT8 parity for fixed `Ticks`, `AtrMultiple`, `RrMultiple`, `Breakeven`, `TrailingStop`, `max_bars_in_trade`, `allowed_days_mask`, overnight sessions, and `EodFlatTime` entry blocking.
+- Emits **self-contained `Hq*` indicator implementations** matching Rust `builtins.rs` (only for the indicators actually used by the strategy) so indicator values match HelixQuant identically without NinjaTrader built-in indicator drift.
 
 ### Importing into NinjaTrader 8
 
