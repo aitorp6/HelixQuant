@@ -206,9 +206,9 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 !!! info "Semantic Mirroring in `LongShortSymmetric`"
     When `direction: LongShortSymmetric` is active, only `entry_long` (and optional `exit_long`) evolve and count toward `max_nodes` / parsimony penalties. `entry_short` and `exit_short` are derived automatically:
 
-    - **Price / Trend & Channels:** `Gt` $\leftrightarrow$ `Lt`, `CrossAbove` $\leftrightarrow$ `CrossBelow`, `Rising` $\leftrightarrow$ `Falling`, and mirror pairs (`High` $\leftrightarrow$ `Low`, `BBUpper` $\leftrightarrow$ `BBLower`, `KeltnerUpper` $\leftrightarrow$ `KeltnerLower`, `DonchianHigh` $\leftrightarrow$ `DonchianLow`, `PrevSessionHigh` $\leftrightarrow$ `PrevSessionLow`).
-    - **Directional Oscillators:** `Oscillator100` (`RSI`, `StochK`, `StochD`) transforms constants $c \rightarrow 100 - c$ (e.g., `RSI < 30` $\rightarrow$ `RSI > 70`); `OscillatorCentered` (`MACD*`, `ROC`, `CCI`) negates constants $c \rightarrow -c$.
-    - **Non-Directional Regime Filters Preserved:** `ADX`, `Volatility` (`ATR`, `ATRSMA`, `BBWidth`, `BarRange`), and `Volume` (`Volume`, `VolumeSMA`) comparisons remain **unchanged** for both Long and Short entries.
+    - **Price / Trend & Channels:** `Gt` $\leftrightarrow$ `Lt`, `CrossAbove` $\leftrightarrow$ `CrossBelow`, `Rising` $\leftrightarrow$ `Falling`, and mirror pairs (`High` $\leftrightarrow$ `Low`, `BBUpper` $\leftrightarrow$ `BBLower`, `KeltnerUpper` $\leftrightarrow$ `KeltnerLower`, `DonchianHigh` $\leftrightarrow$ `DonchianLow`, `HighestPrev` $\leftrightarrow$ `LowestPrev`, `PrevSessionHigh` $\leftrightarrow$ `PrevSessionLow`, `DIPlus` $\leftrightarrow$ `DIMinus`).
+    - **Directional Oscillators:** `Oscillator100` (`RSI`, `MFI`, `StochK`, `StochD`) transforms constants $c \rightarrow 100 - c$ (e.g., `RSI < 30` $\rightarrow$ `RSI > 70`); `OscillatorCentered` (`MACD*`, `PPO`, `ZScoreClose`, `ROC`, `CCI`) negates constants $c \rightarrow -c$.
+    - **Non-Directional Regime Filters Preserved:** `ADX`, `Volatility` (`ATR`, `ATRSMA`, `ATRPct`, `BBWidth`, `BarRange`), and `Volume` (`Volume`, `VolumeSMA`, `RelativeVolume`) comparisons remain **unchanged** for both Long and Short entries.
 
 ---
 

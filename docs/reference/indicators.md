@@ -2,15 +2,15 @@
 
 All indicators are implemented in `crates/genetic_core/src/indicators/builtins.rs` and registered in `IndicatorRegistry::with_builtins()`.
 
-## Semantic Domains (`SeriesDomain`)
+## Semantic Domains & Generator Comparison Rules (`SeriesDomain`)
 
-To enforce strongly-typed rule trees (STGP), comparisons (`Cmp`, `Cross`) only compare two series of the **same domain**, and constant thresholds are only allowed on oscillator domains:
+To enforce strongly-typed rule trees (STGP) and avoid dimensionally invalid expressions, the genetic generator (`crates/genetic_core/src/genome/generator.rs`) builds leaf nodes as either **trend checks** (`20%` `Rising`/`Falling` over `1..=3` bars) or **comparisons/crosses** (`80%` `Cmp`/`Cross` within compatible series or valid constants):
 
-- `Price`: Price-level series (`Open`, `Close`, moving averages, bands, `VWAP`, session highs/lows).
-- `Oscillator100`: Bounded `[0..100]` oscillators (`RSI`, `ADX`, `StochK`, `StochD`). Constants `[5..95]` allowed.
-- `OscillatorCentered`: Unbounded oscillators centered around `0` (`MACD*`, `ROC`, `CCI`). Constants allowed.
-- `Volatility`: Volatility/range series (`BarRange`, `ATR`, `ATRSMA`, `BBWidth`).
-- `Volume`: Volume series (`Volume`, `VolumeSMA`).
+- `Price` (`20` series): Price-level series (`Open`, `Close`, moving averages, bands, `VWAP`, `Supertrend`, session & previous-bar highs/lows). **Compared only against other `Price` series** (no constants).
+- `Oscillator100` (`7` series): Bounded `[0..100]` oscillators (`RSI`, `ADX`, `DIPlus`, `DIMinus`, `MFI`, `StochK`, `StochD`). Compared against constants `[10..90]` in steps of `5` (`65%`) or another `Oscillator100` series (`35%`).
+- `OscillatorCentered` (`7` series): Oscillators centered around `0` (`MACD*`, `PPO`, `ZScoreClose`, `ROC`, `CCI`). Compared against indicator-specific constants (`65%`: `CCI` `[-150, -100, 0, 100, 150]`, `ROC` `[-2, -1, -0.5, 0, 0.5, 1, 2]`, `ZScoreClose` `[-2.5..2.5]`, `PPO` `[-1, -0.5, 0, 0.5, 1]`, `MACD*` `0.0`) or another `OscillatorCentered` series (`35%`).
+- `Volatility` (`5` series): `ATR`, `ATRSMA`, `BarRange`, and `BBWidth` compare only against each other (no constants). **`ATRPct`** is scale-isolated and compares only against itself (different periods/shifts) or percentage constants `[0.25, 0.5, 1.0, 1.5, 2.0, 3.0]` (`65%`).
+- `Volume` (`3` series): `Volume` and `VolumeSMA` compare only against each other (no constants). **`RelativeVolume`** is scale-isolated and compares only against itself (different periods/shifts) or ratio constants `[0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5]` (`65%`).
 
 ---
 

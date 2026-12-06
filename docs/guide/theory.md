@@ -14,11 +14,11 @@ Classical strategy optimization fixes a rigid rule template (e.g., *EMA cross + 
 
 Unconstrained GP can generate dimensionally invalid expressions such as `RSI(14) > Close` or `Volume > ATR(14)`. HelixQuant prevents this at generation and mutation time using **5 semantic domains**:
 
-- `Price` (`Close`, `Open`, `High`, `Low`, `EMA`, `SMA`, `BBUpper`, `BBLower`, `VWAP`, etc.)
-- `Oscillator100` (`RSI`, `StochK`, `StochD` — bounded `0..100`)
-- `OscillatorCentered` (`MACD`, `MACDSignal`, `MACDHist`, `ROC`, `CCI` — centered around `0`)
-- `Volatility` (`ATR`, `ATRSMA`, `BBWidth`, `BarRange`)
-- `Volume` (`Volume`, `VolumeSMA`)
+- `Price` (`Close`, `Open`, `High`, `Low`, `EMA`, `SMA`, `BBUpper`, `BBLower`, `Supertrend`, `HighestPrev`, `LowestPrev`, `VWAP`, etc.)
+- `Oscillator100` (`RSI`, `ADX`, `DIPlus`, `DIMinus`, `MFI`, `StochK`, `StochD` — bounded `0..100`)
+- `OscillatorCentered` (`MACD*`, `PPO`, `ZScoreClose`, `ROC`, `CCI` — centered around `0`)
+- `Volatility` (`ATR`, `ATRSMA`, `ATRPct`, `BBWidth`, `BarRange`)
+- `Volume` (`Volume`, `VolumeSMA`, `RelativeVolume`)
 
 Every comparison operator (`Gt`, `Lt`, `CrossAbove`, `CrossBelow`) only connects series within the **same domain**, while logical combinators (`And`, `Or`, `Not`) compose boolean subtrees freely.
 
@@ -46,7 +46,7 @@ Evolving separate `entry_long` and `entry_short` trees (`LongShort`) doubles the
 With `direction: LongShortSymmetric`, only `entry_long` (and optional `exit_long`) evolve; the Short side is derived automatically via semantic mirroring:
 
 - Relational & directional operators flip (`Gt` $\leftrightarrow$ `Lt`, `CrossAbove` $\leftrightarrow$ `CrossBelow`, `Rising` $\leftrightarrow$ `Falling`).
-- Symmetric price channels swap (`High` $\leftrightarrow$ `Low`, `BBUpper` $\leftrightarrow$ `BBLower`, `KeltnerUpper` $\leftrightarrow$ `KeltnerLower`, `DonchianHigh` $\leftrightarrow$ `DonchianLow`, `PrevSessionHigh` $\leftrightarrow$ `PrevSessionLow`).
+- Symmetric price channels & directional pairs swap (`High` $\leftrightarrow$ `Low`, `BBUpper` $\leftrightarrow$ `BBLower`, `KeltnerUpper` $\leftrightarrow$ `KeltnerLower`, `DonchianHigh` $\leftrightarrow$ `DonchianLow`, `HighestPrev` $\leftrightarrow$ `LowestPrev`, `PrevSessionHigh` $\leftrightarrow$ `PrevSessionLow`, `DIPlus` $\leftrightarrow$ `DIMinus`).
 - Bounded `0..100` oscillators reflect around `50` ($c \rightarrow 100 - c$), and centered oscillators negate thresholds ($c \rightarrow -c$).
 - Non-directional regime filters (`ADX`, `Volatility`, `Volume`) remain **identical** for both directions.
 
