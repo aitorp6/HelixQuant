@@ -8,9 +8,10 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 
 ### Indicators & Candlestick Patterns
 - [ ] **Additional Technical Indicators:**
-  - Trend / Smoothing: `Supertrend`, `Ichimoku Cloud` (Tenkan, Kijun, Senkou A/B), `Hull Moving Average (HMA)`, `KAMA`, `Parabolic SAR`.
-  - Momentum / Volume / Volatility: `Williams %R`, `OBV`, `Money Flow Index (MFI)`, `Chaikin Volatility`, `Squeeze Momentum` (Bollinger inside Keltner).
-  - Structural Levels: `Floor / Camarilla Pivot Points`, `Opening Range Breakout (ORB)` highs/lows, and `VWAP` standard deviation bands.
+  - [x] **Implemented Batch (10 added, 42 total):** `Supertrend`, `Money Flow Index (MFI)`, `ZScoreClose`, `PPO`, `ATRPct`, `DIPlus` / `DIMinus`, `RelativeVolume`, `HighestPrev` / `LowestPrev` (with full Python & self-contained NinjaScript parity).
+  - [ ] Trend / Smoothing: `Ichimoku Cloud` (Tenkan, Kijun, Senkou A/B), `Hull Moving Average (HMA)`, `KAMA`, `Parabolic SAR`.
+  - [ ] Momentum / Volume / Volatility: `Williams %R`, `OBV`, `Chaikin Volatility`, `Squeeze Momentum` (Bollinger inside Keltner).
+  - [ ] Structural Levels: `Floor / Camarilla Pivot Points`, `Opening Range Breakout (ORB)` highs/lows, and `VWAP` standard deviation bands.
 - [ ] **Candlestick Pattern Primitives (Boolean / Signal Domain):**
   - `BullishEngulfing` / `BearishEngulfing`
   - `PinBar` / `Hammer` / `ShootingStar` (configurable wick-to-body ratio)
