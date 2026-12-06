@@ -467,9 +467,11 @@ def _format_live_generation_description(
         elif key in ("net_profit", "net_profit_ex_top3", "max_drawdown_usd"):
             fallback = stats.get("best_net_profit", 0.0) if key == "net_profit" else 0.0
             parts.append(f"{label}=${float(bm.get(key, fallback)):,.0f}")
-        elif key in ("max_drawdown_pct", "win_rate", "monthly_win_rate", "outlier_dependency_pct"):
+        elif key in ("max_drawdown_pct", "outlier_dependency_pct"):
             fallback = stats.get("best_max_dd_pct", 0.0) if key == "max_drawdown_pct" else 0.0
             parts.append(f"{label}={float(bm.get(key, fallback)):.1f}%")
+        elif key in ("win_rate", "monthly_win_rate"):
+            parts.append(f"{label}={float(bm.get(key, 0.0)) * 100.0:.1f}%")
         elif key == "max_dd_duration_days":
             parts.append(f"{label}={int(bm.get(key, 0))}d")
         elif key == "trades_per_year":

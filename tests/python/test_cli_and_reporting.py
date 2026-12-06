@@ -1379,6 +1379,8 @@ def test_live_metrics_formatting_and_history_best_metrics():
             "profit_factor": 1.85,
             "equity_r2": 0.94,
             "max_drawdown_pct": 6.4,
+            "win_rate": 0.55,
+            "monthly_win_rate": 0.75,
             "total_trades": 48,
         },
     }
@@ -1389,6 +1391,6 @@ def test_live_metrics_formatting_and_history_best_metrics():
     custom_desc = _format_live_generation_description(
         sample_stats,
         20,
-        ["fitness", "net_profit", "profit_factor", "equity_r2", "max_drawdown_pct", "avg_nodes", "fresh_blood", "trades"],
+        ["fitness", "net_profit", "profit_factor", "equity_r2", "max_drawdown_pct", "win_rate", "monthly_win_rate", "avg_nodes", "fresh_blood", "trades"],
     )
-    assert custom_desc == "Gen 5/20 | Fit=1.234 | Net=$4,200 | PF=1.85 | R2=0.94 | DD=6.4% | Nodes=7.2 | FB=3 | Trades=48"
+    assert custom_desc == "Gen 5/20 | Fit=1.234 | Net=$4,200 | PF=1.85 | R2=0.94 | DD=6.4% | WR=55.0% | MoWR=75.0% | Nodes=7.2 | FB=3 | Trades=48"
