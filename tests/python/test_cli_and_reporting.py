@@ -1297,5 +1297,7 @@ def test_benchmarks_buy_hold_random_entry_and_dsr():
         include_plotlyjs=False,
     )
     assert "Deflated Sharpe (DSR)" in html_str
-    assert "Buy &amp; Hold Net" in html_str
+    assert "vs Buy &amp; Hold" in html_str
+    assert "Random Entry (Median P50)" in html_str
     assert "Random Entry Benchmark" in html_str
+    assert html_str.index("Directional Statistics") < html_str.index("Benchmarks &amp; Anti-Overfitting")

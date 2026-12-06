@@ -431,36 +431,137 @@ def _synthetic_validation_table_html(synth_val: dict[str, Any] | None) -> str:
     )
 
 
-def _benchmarks_summary_html(benchmarks: dict[str, Any] | None) -> str:
+def _status_badge(val: float, good_thr: float, warn_thr: float) -> tuple[str, str]:
+    if val >= good_thr:
+        return "badge-pass", "#16a34a"
+    if val >= warn_thr:
+        return "badge-warn", "#d97706"
+    return "badge-fail", "#dc2626"
+
+
+def _benchmarks_summary_html(
+    benchmarks: dict[str, Any] | None,
+    strat_metrics: dict[str, Any] | None = None,
+) -> str:
     if not benchmarks:
         return ""
-    cards: list[tuple[str, str]] = []
     dsr = benchmarks.get("dsr")
-    if dsr:
-        cards.append(("Deflated Sharpe (DSR)", f"{float(dsr.get('dsr_pct', 0.0)):.1f}%"))
-        cards.append(("Probabilistic Sharpe (PSR)", f"{float(dsr.get('psr_pct', 0.0)):.1f}%"))
-        if dsr.get("psr_vs_bh_pct") is not None:
-            cards.append(("PSR vs Buy &amp; Hold", f"{float(dsr['psr_vs_bh_pct']):.1f}%"))
-        cards.append(("Trials / SR0 (Ann.)", f"{int(dsr.get('total_evaluations', 1)):,} / {float(dsr.get('sr_zero_threshold_annualized', 0.0)):.2f}"))
     bh = benchmarks.get("buy_and_hold")
-    if bh:
-        bhm = bh.get("metrics") or {}
-        cards.append(("Buy &amp; Hold Net", f"${float(bhm.get('net_profit', 0.0)):,.2f}"))
-        cards.append(("Buy &amp; Hold Sharpe / DD%", f"{float(bhm.get('sharpe', 0.0)):.2f} / {float(bhm.get('max_drawdown_pct', 0.0)):.1f}%"))
-        cards.append(("Strategy Exposure", f"{float(bh.get('strategy_exposure_pct', 0.0)):.1f}%"))
     re_data = benchmarks.get("random_entry")
+    if not (dsr or bh or re_data):
+        return ""
+
+    sm = strat_metrics or {}
+    cards_html: list[str] = []
+
+    if dsr:
+        dsr_pct = float(dsr.get("dsr_pct", 0.0))
+        psr_pct = float(dsr.get("psr_pct", 0.0))
+        cls, color = _status_badge(dsr_pct, 95.0, 50.0)
+        tag = "STRONG" if dsr_pct >= 95.0 else ("MODERATE" if dsr_pct >= 50.0 else "WEAK")
+        psr_bh = dsr.get("psr_vs_bh_pct")
+        bh_line = f" | PSR vs B&amp;H: <b>{float(psr_bh):.1f}%</b>" if psr_bh is not None else ""
+        cards_html.append(
+            f'<div class="bench-card" style="border-left:4px solid {color};">'
+            f'<div class="bench-head"><span class="label">Deflated Sharpe (DSR)</span>'
+            f'<span class="badge {cls}">{tag}</span></div>'
+            f'<div class="bench-val" style="color:{color};">{dsr_pct:.1f}%</div>'
+            f'<div class="bench-bar-bg"><div class="bench-bar-fill" style="width:{min(100.0, max(0.0, dsr_pct)):.1f}%;background:{color};"></div></div>'
+            f'<div class="bench-sub">PSR (&gt;0): <b>{psr_pct:.1f}%</b>{bh_line}<br>'
+            f'Trials: <b>{int(dsr.get("total_evaluations", 1)):,}</b> | SR0 (Ann.): <b>{float(dsr.get("sr_zero_threshold_annualized", 0.0)):.2f}</b></div>'
+            f'</div>'
+        )
+
     if re_data:
         re_sr = re_data.get("sharpe") or {}
         re_np = re_data.get("net_profit") or {}
-        cards.append(("vs Random Entry (Sharpe)", f"Beat {float(re_sr.get('percentile', 0.0)):.0f}% (p={float(re_sr.get('p_value', 1.0)):.3f})"))
-        cards.append(("vs Random Entry (Net $)", f"Beat {float(re_np.get('percentile', 0.0)):.0f}% (p={float(re_np.get('p_value', 1.0)):.3f})"))
-    if not cards:
-        return ""
-    cards_html = "".join(
-        f'<div class="kpi"><div class="kpi-label">{label}</div><div class="kpi-val">{val}</div></div>'
-        for label, val in cards
+        re_pf = re_data.get("profit_factor") or {}
+        pct_sr = float(re_sr.get("percentile", 0.0))
+        cls, color = _status_badge(pct_sr, 90.0, 60.0)
+        tag = "EDGE" if pct_sr >= 90.0 else ("BORDERLINE" if pct_sr >= 60.0 else "NO EDGE")
+        cards_html.append(
+            f'<div class="bench-card" style="border-left:4px solid {color};">'
+            f'<div class="bench-head"><span class="label">vs Random Entry ({int(re_data.get("simulations", 0))} sims)</span>'
+            f'<span class="badge {cls}">{tag}</span></div>'
+            f'<div class="bench-val" style="color:{color};">Beat {pct_sr:.0f}% <span style="font-size:13px;font-weight:500;">(Sharpe)</span></div>'
+            f'<div class="bench-bar-bg"><div class="bench-bar-fill" style="width:{min(100.0, max(0.0, pct_sr)):.1f}%;background:{color};"></div></div>'
+            f'<div class="bench-sub">Net $: <b>Beat {float(re_np.get("percentile", 0.0)):.0f}%</b> (p={float(re_np.get("p_value", 1.0)):.3f})<br>'
+            f'PF: <b>Beat {float(re_pf.get("percentile", 0.0)):.0f}%</b> (p={float(re_sr.get("p_value", 1.0)):.3f})</div>'
+            f'</div>'
+        )
+
+    if bh:
+        bhm = bh.get("metrics") or {}
+        s_sr = float(sm.get("sharpe", 0.0))
+        b_sr = float(bhm.get("sharpe", 0.0))
+        exp_pct = float(bh.get("strategy_exposure_pct", 0.0))
+        beats_bh = s_sr >= b_sr
+        cls, color = ("badge-pass", "#16a34a") if beats_bh else ("badge-warn", "#d97706")
+        tag = "BEATS SHARPE" if beats_bh else "LAGS B&H"
+        cards_html.append(
+            f'<div class="bench-card" style="border-left:4px solid {color};">'
+            f'<div class="bench-head"><span class="label">vs Buy &amp; Hold</span>'
+            f'<span class="badge {cls}">{tag}</span></div>'
+            f'<div class="bench-val" style="color:{color};">{s_sr:.2f} <span style="font-size:13px;font-weight:500;color:#64748b;">vs {b_sr:.2f} Sharpe</span></div>'
+            f'<div class="bench-bar-bg" title="Time in market vs Buy & Hold (100%)"><div class="bench-bar-fill" style="width:{min(100.0, max(0.0, exp_pct)):.1f}%;background:#1e40af;"></div></div>'
+            f'<div class="bench-sub">Exposure in market: <b>{exp_pct:.1f}%</b> (vs 100%)<br>'
+            f'B&amp;H Net: <b>${float(bhm.get("net_profit", 0.0)):,.0f}</b> | B&amp;H DD: <b>{float(bhm.get("max_drawdown_pct", 0.0)):.1f}%</b></div>'
+            f'</div>'
+        )
+
+    comp_rows: list[str] = []
+    if sm:
+        exp_str = f"{float(bh.get('strategy_exposure_pct', 0.0)):.1f}%" if bh else "-"
+        comp_rows.append(
+            f"<tr><td><b>Your Strategy</b></td>"
+            f"<td class='num'><b>${float(sm.get('net_profit', 0.0)):,.2f}</b></td>"
+            f"<td class='num'><b>{float(sm.get('sharpe', 0.0)):.2f}</b></td>"
+            f"<td class='num'><b>{float(sm.get('calmar', 0.0)):.2f}</b></td>"
+            f"<td class='num'><b>{float(sm.get('max_drawdown_pct', 0.0)):.2f}%</b></td>"
+            f"<td class='num'><b>{float(sm.get('profit_factor', 0.0)):.2f}</b></td>"
+            f"<td class='num'><b>{exp_str}</b></td></tr>"
+        )
+    if bh:
+        bhm = bh.get("metrics") or {}
+        comp_rows.append(
+            f"<tr><td>Buy &amp; Hold</td>"
+            f"<td class='num'>${float(bhm.get('net_profit', 0.0)):,.2f}</td>"
+            f"<td class='num'>{float(bhm.get('sharpe', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(bhm.get('calmar', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(bhm.get('max_drawdown_pct', 0.0)):.2f}%</td>"
+            f"<td class='num'>{float(bhm.get('profit_factor', 0.0)):.2f}</td>"
+            f"<td class='num'>100.0%</td></tr>"
+        )
+    if re_data:
+        re_sr = re_data.get("sharpe") or {}
+        re_np = re_data.get("net_profit") or {}
+        re_pf = re_data.get("profit_factor") or {}
+        comp_rows.append(
+            f"<tr><td>Random Entry (Median P50)</td>"
+            f"<td class='num'>${float(re_np.get('p50', 0.0)):,.2f}</td>"
+            f"<td class='num'>{float(re_sr.get('p50', 0.0)):.2f}</td>"
+            f"<td class='num'>-</td>"
+            f"<td class='num'>-</td>"
+            f"<td class='num'>{float(re_pf.get('p50', 0.0)):.2f}</td>"
+            f"<td class='num'>~Same</td></tr>"
+        )
+
+    table_html = (
+        f"<div class='table-wrap' style='margin-top:14px;'><table><thead><tr>"
+        f"<th>Benchmark</th><th class='num'>Net Profit</th><th class='num'>Sharpe</th>"
+        f"<th class='num'>Calmar</th><th class='num'>Max DD%</th><th class='num'>Profit Factor</th><th class='num'>Exposure</th>"
+        f"</tr></thead><tbody>{''.join(comp_rows)}</tbody></table></div>"
+        if comp_rows
+        else ""
     )
-    return f'<div class="panel"><h3>Benchmarks &amp; Anti-Overfitting (DSR / Buy &amp; Hold / Random Entry)</h3><div class="kpi-grid">{cards_html}</div></div>'
+
+    return (
+        f'<div class="panel">'
+        f'<h3>Benchmarks &amp; Anti-Overfitting (DSR / Buy &amp; Hold / Random Entry)</h3>'
+        f'<div class="bench-grid">{"".join(cards_html)}</div>'
+        f'{table_html}'
+        f'</div>'
+    )
 
 
 def _render_split_analysis_html(
@@ -481,7 +582,8 @@ def _render_split_analysis_html(
         if m
     ]
     metrics_panel = f'<div class="panel">{"".join(metrics_blocks)}</div>' if metrics_blocks else ""
-    bench_panel = _benchmarks_summary_html(benchmarks)
+    primary_metrics = next((m for _, m in splits_metrics if m), None)
+    bench_panel = _benchmarks_summary_html(benchmarks, strat_metrics=primary_metrics)
     dir_table_html = _direction_table_html(trades or [], initial_capital=initial_capital)
 
     figs: list[go.Figure] = []
@@ -516,7 +618,7 @@ def _render_split_analysis_html(
     charts_html = _render_figs_html(figs, include_plotlyjs, plotly_state)
     synth_table_html = _synthetic_validation_table_html(synthetic_validation)
     extreme_html = _extreme_trades_html(trades or [])
-    return metrics_panel + bench_panel + dir_table_html + synth_table_html + charts_html + extreme_html
+    return metrics_panel + dir_table_html + bench_panel + synth_table_html + charts_html + extreme_html
 
 
 def _render_strategy_section_html(
@@ -849,6 +951,17 @@ def build_html_report(
   .badge {{ display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; }}
   .badge-long {{ background: #dcfce7; color: #166534; }}
   .badge-short {{ background: #fee2e2; color: #991b1b; }}
+  .badge-pass {{ background: #dcfce7; color: #166534; }}
+  .badge-warn {{ background: #fef3c7; color: #92400e; }}
+  .badge-fail {{ background: #fee2e2; color: #991b1b; }}
+  .bench-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }}
+  .bench-card {{ background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 14px; }}
+  .bench-head {{ display: flex; justify-content: space-between; align-items: center; gap: 8px; }}
+  .bench-head .label {{ font-size: 11px; color: #64748b; text-transform: uppercase; font-weight: 600; }}
+  .bench-val {{ font-size: 20px; font-weight: 700; margin: 6px 0; }}
+  .bench-bar-bg {{ width: 100%; height: 7px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin-bottom: 8px; }}
+  .bench-bar-fill {{ height: 100%; border-radius: 999px; }}
+  .bench-sub {{ font-size: 12px; color: #475569; line-height: 1.45; }}
   .banner {{ padding: 10px 14px; border-radius: 8px; margin-bottom: 16px; font-size: 13px; border: 1px solid transparent; }}
   .banner-lockbox {{ background: #eff6ff; border-color: #bfdbfe; color: #1e3a8a; }}
   .banner-oos {{ background: #fef3c7; border-color: #fde68a; color: #92400e; }}
