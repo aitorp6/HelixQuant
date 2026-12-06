@@ -82,7 +82,7 @@ def test_ninjascript_and_readable_exporters():
     assert "Calculate = Calculate.OnBarClose;" in cs_code
     assert "protected override void OnStateChange()" in cs_code
     assert "protected override void OnBarUpdate()" in cs_code
-    assert "vVwap" in cs_code
+    assert "s_VWAP" in cs_code
     assert "TODO" not in cs_code and "TBD" not in cs_code
     # Check balanced braces
     assert cs_code.count("{") == cs_code.count("}")
@@ -147,7 +147,7 @@ def test_symmetric_direction_exporters_and_parity():
 
     cs_code, _ = export_strategy("ninjascript", genome, {"strategy_name": "SymStrat"})
     assert "EnterLong(" in cs_code and "EnterShort(" in cs_code
-    assert "longSig = ((EMA" in cs_code
+    assert "longSig = ((s_EMA_12" in cs_code
     assert "shortSig = ((Close" in cs_code
 
     rust_res = engine.run_backtest(str(csv_path), genome, bt_cfg, start_idx=0, end_idx=4000)
@@ -290,8 +290,46 @@ def test_ninjascript_covers_short_only_exit_rules_and_overnight():
     assert "bool longSig = false;" in cs_code
     assert "EnterShort(" in cs_code
     assert "ExitShort(" in cs_code
-    assert "SetTrailStop(CalculationMode.Ticks, 24);" in cs_code
+    assert "ExitShortStopMarket(" in cs_code
+    assert '"StopExit"' in cs_code
+    assert "RoundToTickSize(" in cs_code
+    assert "AllowedDaysMask = 31;" in cs_code
     assert "EntryStartTime = 180000;" in cs_code
     assert "EntryEndTime = 93000;" in cs_code
     assert "EodFlatTime = 235959;" in cs_code
+    assert cs_code.count("{") == cs_code.count("}")
+
+
+def test_ninjascript_self_contained_indicators_all_families():
+    g = _sample_genome()
+    g["entry_long"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "ADX", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Const": 20.0}}},
+            {
+                "And": [
+                    {"Cmp": {"left": {"indicator": "MACDLine", "params": [12.0, 26.0, 9.0], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "MACDSignal", "params": [12.0, 26.0, 9.0], "shift": 0}}}},
+                    {
+                        "And": [
+                            {"Cmp": {"left": {"indicator": "StochK", "params": [14.0, 3.0], "shift": 0}, "op": "Lt", "right": {"Series": {"indicator": "StochD", "params": [14.0, 3.0], "shift": 0}}}},
+                            {"Cmp": {"left": {"indicator": "CCI", "params": [20.0], "shift": 0}, "op": "Gt", "right": {"Const": 0.0}}},
+                        ]
+                    },
+                ]
+            },
+        ]
+    }
+    g["entry_short"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "BBWidth", "params": [20.0, 2.0], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "ATRSMA", "params": [14.0, 20.0], "shift": 0}}}},
+            {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Lt", "right": {"Series": {"indicator": "PrevSessionLow", "params": [], "shift": 0}}}},
+        ]
+    }
+    cs_code, _ = export_strategy("ninjascript", g, {"strategy_name": "AllIndsProbe"})
+    assert "HqAdxStep(" in cs_code
+    assert "HqStochK(" in cs_code
+    assert "HqCci(" in cs_code
+    assert "HqBb(" in cs_code
+    assert "HqAtrStep(" in cs_code
+    assert "Bollinger(" not in cs_code
+    assert "Stochastics(" not in cs_code
     assert cs_code.count("{") == cs_code.count("}")

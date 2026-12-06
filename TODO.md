@@ -72,8 +72,10 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Limit & Stop-Market Entry Orders:** Support breakout stop entries (e.g., `High[1] + N ticks`) and pullback limit entries in addition to `OnBarClose` market fills.
 - [ ] **Dynamic Position Sizing & Daily Circuit Breakers:**
   - Fixed-fractional risk `%` per trade (contracts dynamically sized from Stop Loss distance).
+  - Equity-based compounding / notional-leverage sizing (e.g., % of current equity for multi-year Spot Crypto `BTCUSD` & ETF `SPY` backtests).
   - ATR-normalized volatility targeting.
   - `max_daily_loss` and `max_trades_per_day` intraday risk limits.
+- [ ] **Percentage / Basis-Points Commissions (`commission_bps`):** Support percentage/bps fee models alongside flat `commission_per_side` USD for accurate multi-year Spot Crypto and Equity/ETF simulations.
 - [ ] **Partial Exits / Scale-Out:** Close a fraction of contracts at target #1 (e.g., 1R) while letting the remainder trail.
 - [ ] **Full Time-Based Exit (`max_bars_in_trade`) Optimization & Export:** Extend existing `grammar.max_bars_range` with dedicated `mutate_risk` mutation (plus toggling `None` vs. bounded bars), optional pure time-exit mode (without mandatory SL/TP), **NinjaScript `.cs` exporter support**, and `sensitivity.rs` perturbation.
 - [ ] **Volatility-Scaled Slippage:** Model increased slippage during high-ATR bars or market open/close minutes.

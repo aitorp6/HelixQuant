@@ -2,14 +2,14 @@ MES:
   symbol: MES
   tick_size: 0.25
   point_value: 5.0
-  commission_per_side: 0.62
+  commission_per_side: 0.95  # From NT
   slippage_ticks: 1
 
 MNQ:
   symbol: MNQ
   tick_size: 0.25
   point_value: 2.0
-  commission_per_side: 0.62
+  commission_per_side: 0.95  # From NT
   slippage_ticks: 1
 
 ES:
@@ -25,3 +25,33 @@ NQ:
   point_value: 20.0
   commission_per_side: 2.25
   slippage_ticks: 1
+
+MBT:
+  symbol: MBT
+  tick_size: 5.0
+  point_value: 0.1
+  commission_per_side: 1.75  # CME Micro Bitcoin
+  slippage_ticks: 1
+
+BTC:
+  symbol: BTC
+  tick_size: 5.0
+  point_value: 5.0
+  commission_per_side: 6.00  # CME Bitcoin
+  slippage_ticks: 1
+
+BTCUSD:
+  symbol: BTCUSD
+  tick_size: 0.01
+  point_value: 1.0
+  commission_per_side: 0.00  # Spot Bitcoin/USD (1 unit = 1 BTC)
+  slippage_ticks: 1
+
+SPY:
+  symbol: SPY
+  tick_size: 0.01
+  point_value: 1.0
+  commission_per_side: 0.00  # US Equity ETF (1 unit = 1 share)
+  slippage_ticks: 1
+
+

@@ -65,7 +65,7 @@ def test_symmetric_direction_valid():
 
 def test_instrument_presets():
     presets = load_instrument_presets(ROOT / "configs" / "instruments.yaml")
-    assert set(["MES", "MNQ", "ES", "NQ"]).issubset(presets.keys())
+    assert set(["MES", "MNQ", "ES", "NQ", "MBT", "BTC", "BTCUSD", "SPY"]).issubset(presets.keys())
 
 
 def test_islands_config_partial_merge():
