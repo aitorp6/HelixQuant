@@ -267,6 +267,61 @@ def _build_indicator_helpers_and_updates(
                 f"            else if (Low[0] < st_{vname}_cur) st_{vname}_cur = Low[0];",
                 f"            {vname}[0] = st_{vname}_prev;",
             ])
+        elif ind == "ZScoreClose":
+            p = int(round(params[0]))
+            helpers_needed.add("ZSCORE")
+            update_lines.append(f"            {vname}[0] = HqZScoreClose(hqClose, {p});")
+        elif ind == "PPO":
+            fast, slow = int(round(params[0])), int(round(params[1]))
+            helpers_needed.add("EMA")
+            fields.append(f"        private double st_{vname}_fPrev = double.NaN, st_{vname}_sPrev = double.NaN;")
+            fields.append(f"        private bool st_{vname}_fSeeded = false, st_{vname}_sSeeded = false;")
+            update_lines.extend([
+                f"            double _ef_{vname} = HqEmaStep(hqClose, {fast}, ref st_{vname}_fPrev, ref st_{vname}_fSeeded);",
+                f"            double _es_{vname} = HqEmaStep(hqClose, {slow}, ref st_{vname}_sPrev, ref st_{vname}_sSeeded);",
+                f"            {vname}[0] = (!double.IsNaN(_ef_{vname}) && !double.IsNaN(_es_{vname}) && Math.Abs(_es_{vname}) > 1e-12) ? 100.0 * (_ef_{vname} - _es_{vname}) / _es_{vname} : double.NaN;",
+            ])
+        elif ind == "ATRPct":
+            p = int(round(params[0]))
+            helpers_needed.add("ATR")
+            fields.append(f"        private double st_{vname}_atrPrev = double.NaN;")
+            fields.append(f"        private bool st_{vname}_atrSeeded = false;")
+            update_lines.extend([
+                f"            double _atr_{vname} = HqAtrStep(hqHigh, hqLow, hqClose, {p}, ref st_{vname}_atrPrev, ref st_{vname}_atrSeeded);",
+                f"            {vname}[0] = (!double.IsNaN(_atr_{vname}) && Math.Abs(Close[0]) > 1e-12) ? 100.0 * _atr_{vname} / Close[0] : double.NaN;",
+            ])
+        elif ind in ("DIPlus", "DIMinus"):
+            p = int(round(params[0]))
+            helpers_needed.add("DI")
+            is_plus = "true" if ind == "DIPlus" else "false"
+            fields.append(f"        private HqDiState st_{vname} = new HqDiState();")
+            update_lines.append(f"            {vname}[0] = HqDiStep(hqHigh, hqLow, hqClose, {p}, st_{vname}, {is_plus});")
+        elif ind == "MFI":
+            p = int(round(params[0]))
+            helpers_needed.add("MFI")
+            fields.append(f"        private readonly List<double> st_{vname}_tp = new List<double>();")
+            update_lines.append(f"            st_{vname}_tp.Add((High[0] + Low[0] + Close[0]) / 3.0);")
+            update_lines.append(f"            {vname}[0] = HqMfi(st_{vname}_tp, hqVol, {p});")
+        elif ind == "Supertrend":
+            p, mult = int(round(params[0])), float(params[1])
+            helpers_needed.update({"ATR", "SUPERTREND"})
+            fields.append(f"        private HqSupertrendState st_{vname} = new HqSupertrendState();")
+            update_lines.append(f"            {vname}[0] = HqSupertrendStep(hqHigh, hqLow, hqClose, {p}, {mult:g}, st_{vname});")
+        elif ind == "RelativeVolume":
+            p = int(round(params[0]))
+            helpers_needed.add("SMA")
+            update_lines.extend([
+                f"            double _vs_{vname} = HqSma(hqVol, {p});",
+                f"            {vname}[0] = (!double.IsNaN(_vs_{vname}) && _vs_{vname} > 1e-12) ? Volume[0] / _vs_{vname} : double.NaN;",
+            ])
+        elif ind == "HighestPrev":
+            p = int(round(params[0]))
+            helpers_needed.add("PREV_EXT")
+            update_lines.append(f"            {vname}[0] = HqHighestPrev(hqHigh, {p});")
+        elif ind == "LowestPrev":
+            p = int(round(params[0]))
+            helpers_needed.add("PREV_EXT")
+            update_lines.append(f"            {vname}[0] = HqLowestPrev(hqLow, {p});")
 
     helper_methods: list[str] = []
     if "SMA" in helpers_needed:
@@ -493,6 +548,110 @@ def _build_indicator_helpers_and_updates(
             for (int i = n - period; i < n; i++) dev += Math.Abs(tp[i] - m);
             dev /= period;
             return dev > 1e-12 ? (tp[n - 1] - m) / (0.015 * dev) : 0.0;
+        }""")
+    if "ZSCORE" in helpers_needed:
+        helper_methods.append("""
+        private static double HqZScoreClose(List<double> close, int period)
+        {
+            int n = close.Count;
+            if (period <= 0 || n < period) return double.NaN;
+            double sum = 0.0, sumSq = 0.0;
+            for (int i = n - period; i < n; i++) { sum += close[i]; sumSq += close[i] * close[i]; }
+            double m = sum / period;
+            double sd = Math.Sqrt(Math.Max(0.0, (sumSq / period) - m * m));
+            return sd > 1e-12 ? (close[n - 1] - m) / sd : 0.0;
+        }""")
+    if "DI" in helpers_needed:
+        helper_methods.append("""
+        private class HqDiState { public double trS = 0.0, dmPS = 0.0, dmMS = 0.0; }
+        private static double HqDiStep(List<double> high, List<double> low, List<double> close, int period, HqDiState st, bool wantPlus)
+        {
+            int i = close.Count - 1;
+            if (period <= 0 || i == 0) return double.NaN;
+            double p = period;
+            double tr = Math.Max(high[i] - low[i], Math.Max(Math.Abs(high[i] - close[i - 1]), Math.Abs(low[i] - close[i - 1])));
+            double up = high[i] - high[i - 1];
+            double dn = low[i - 1] - low[i];
+            double dmP = (up > dn && up > 0.0) ? up : 0.0;
+            double dmM = (dn > up && dn > 0.0) ? dn : 0.0;
+            if (i <= period)
+            {
+                st.trS += tr; st.dmPS += dmP; st.dmMS += dmM;
+                if (i < period) return double.NaN;
+            }
+            else
+            {
+                st.trS = st.trS - (st.trS / p) + tr;
+                st.dmPS = st.dmPS - (st.dmPS / p) + dmP;
+                st.dmMS = st.dmMS - (st.dmMS / p) + dmM;
+            }
+            if (st.trS <= 0.0) return 0.0;
+            return wantPlus ? (100.0 * st.dmPS / st.trS) : (100.0 * st.dmMS / st.trS);
+        }""")
+    if "MFI" in helpers_needed:
+        helper_methods.append("""
+        private static double HqMfi(List<double> tp, List<double> vol, int period)
+        {
+            int n = tp.Count;
+            if (period <= 0 || n <= period) return double.NaN;
+            double pos = 0.0, neg = 0.0;
+            for (int j = n - period; j < n; j++)
+            {
+                double mf = tp[j] * vol[j];
+                if (tp[j] > tp[j - 1]) pos += mf;
+                else if (tp[j] < tp[j - 1]) neg += mf;
+            }
+            if (neg == 0.0) return pos == 0.0 ? 50.0 : 100.0;
+            return 100.0 - 100.0 / (1.0 + pos / neg);
+        }""")
+    if "SUPERTREND" in helpers_needed:
+        helper_methods.append("""
+        private class HqSupertrendState
+        {
+            public double atrPrev = double.NaN, prevU = double.NaN, prevL = double.NaN;
+            public bool atrSeeded = false;
+            public int dir = 1;
+        }
+        private static double HqSupertrendStep(List<double> high, List<double> low, List<double> close, int period, double mult, HqSupertrendState st)
+        {
+            double atr = HqAtrStep(high, low, close, period, ref st.atrPrev, ref st.atrSeeded);
+            if (double.IsNaN(atr)) return double.NaN;
+            int i = close.Count - 1;
+            double hl2 = 0.5 * (high[i] + low[i]);
+            double bu = hl2 + mult * atr;
+            double bl = hl2 - mult * atr;
+            if (double.IsNaN(st.prevU))
+            {
+                st.prevU = bu; st.prevL = bl;
+                st.dir = close[i] >= hl2 ? 1 : -1;
+            }
+            else
+            {
+                double fu = (bu < st.prevU || close[i - 1] > st.prevU) ? bu : st.prevU;
+                double fl = (bl > st.prevL || close[i - 1] < st.prevL) ? bl : st.prevL;
+                if (st.dir == 1 && close[i] < fl) st.dir = -1;
+                else if (st.dir == -1 && close[i] > fu) st.dir = 1;
+                st.prevU = fu; st.prevL = fl;
+            }
+            return st.dir == 1 ? st.prevL : st.prevU;
+        }""")
+    if "PREV_EXT" in helpers_needed:
+        helper_methods.append("""
+        private static double HqHighestPrev(List<double> src, int period)
+        {
+            int n = src.Count;
+            if (period <= 0 || n <= period) return double.NaN;
+            double hh = double.NegativeInfinity;
+            for (int i = n - 1 - period; i < n - 1; i++) if (src[i] > hh) hh = src[i];
+            return hh;
+        }
+        private static double HqLowestPrev(List<double> src, int period)
+        {
+            int n = src.Count;
+            if (period <= 0 || n <= period) return double.NaN;
+            double ll = double.PositiveInfinity;
+            for (int i = n - 1 - period; i < n - 1; i++) if (src[i] < ll) ll = src[i];
+            return ll;
         }""")
 
     return fields, init_lines, update_lines, helper_methods

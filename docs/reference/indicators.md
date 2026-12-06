@@ -1,4 +1,4 @@
-# Built-in Indicators (32 Series)
+# Built-in Indicators (42 Series)
 
 All indicators are implemented in `crates/genetic_core/src/indicators/builtins.rs` and registered in `IndicatorRegistry::with_builtins()`.
 
@@ -16,7 +16,7 @@ To enforce strongly-typed rule trees (STGP), comparisons (`Cmp`, `Cross`) only c
 
 ## Complete Catalog
 
-### `Price` Domain (17 series)
+### `Price` Domain (20 series)
 
 | Name | Parameters & Bounds | Default Sets | Notes / Formula |
 |---|---|---|---|
@@ -37,41 +37,51 @@ To enforce strongly-typed rule trees (STGP), comparisons (`Cmp`, `Cross`) only c
 | `VWAP` | — | `[]` | Intraday VWAP using typical price `(H+L+C)/3`, resets on `day_index` change |
 | `PrevSessionHigh` | — | `[]` | Previous `day_index` session high (`NaN` on day 0) |
 | `PrevSessionLow` | — | `[]` | Previous `day_index` session low (`NaN` on day 0) |
+| `Supertrend` | `period` `[5..50]`, `mult` `[1.0..5.0]` | `[10, 3.0], [14, 2.0]` | ATR-ratcheting trend line around `(H+L)/2` |
+| `HighestPrev` | `period` `[2..200]` | `[10], [20], [50]` | `max(High)` over previous `period` bars (excluding current bar) |
+| `LowestPrev` | `period` `[2..200]` | `[10], [20], [50]` | `min(Low)` over previous `period` bars (excluding current bar) |
 
-### `Oscillator100` Domain (4 series)
+### `Oscillator100` Domain (7 series)
 
 | Name | Parameters & Bounds | Default Sets | Notes / Formula |
 |---|---|---|---|
 | `RSI` | `period` `[2..50]` | `[7], [14], [21]` | Wilder's smoothed RSI on `Close` |
 | `ADX` | `period` `[5..50]` | `[14], [20]` | Wilder's Average Directional Index |
+| `DIPlus` | `period` `[5..50]` | `[14], [20]` | Wilder's `+DI` (`100 * DM+ / TR`) |
+| `DIMinus` | `period` `[5..50]` | `[14], [20]` | Wilder's `-DI` (`100 * DM- / TR`) |
+| `MFI` | `period` `[2..50]` | `[14], [21]` | Volume-weighted Money Flow Index (`0..100`) |
 | `StochK` | `k_period` `[5..30]`, `d_period` `[2..10]` | `[14, 3]` | Raw %K over `k_period` |
 | `StochD` | `k_period` `[5..30]`, `d_period` `[2..10]` | `[14, 3]` | `SMA(%K, d_period)` |
 
-### `OscillatorCentered` Domain (5 series)
+### `OscillatorCentered` Domain (7 series)
 
 | Name | Parameters & Bounds | Default Sets | Notes / Formula |
 |---|---|---|---|
 | `MACDLine` | `fast` `[4..30]`, `slow` `[15..60]`, `signal` `[3..20]` | `[12, 26, 9]` | `EMA(fast) - EMA(slow)` |
 | `MACDSignal` | `fast` `[4..30]`, `slow` `[15..60]`, `signal` `[3..20]` | `[12, 26, 9]` | `EMA(MACDLine, signal)` |
 | `MACDHist` | `fast` `[4..30]`, `slow` `[15..60]`, `signal` `[3..20]` | `[12, 26, 9]` | `MACDLine - MACDSignal` |
+| `PPO` | `fast` `[4..30]`, `slow` `[15..60]` | `[12, 26]` | `100 * (EMA(fast) - EMA(slow)) / EMA(slow)` |
+| `ZScoreClose` | `period` `[5..200]` | `[20], [50]` | `(Close - SMA(Close, p)) / PopStdDev(Close, p)` |
 | `ROC` | `period` `[2..100]` | `[10], [20]` | `100 * (Close[t] - Close[t-p]) / Close[t-p]` |
 | `CCI` | `period` `[5..60]` | `[14], [20]` | `(TP - SMA(TP, p)) / (0.015 * MeanDev)` |
 
-### `Volatility` Domain (4 series)
+### `Volatility` Domain (5 series)
 
 | Name | Parameters & Bounds | Default Sets | Notes / Formula |
 |---|---|---|---|
 | `BarRange` | — | `[]` | `High - Low` |
 | `ATR` | `period` `[2..100]` | `[7], [14], [21]` | Wilder's Average True Range |
 | `ATRSMA` | `atr_period` `[2..50]`, `sma_period` `[5..200]` | `[14, 20], [14, 50]` | `SMA(ATR(atr_period), sma_period)` |
+| `ATRPct` | `period` `[2..100]` | `[14], [21]` | `100 * ATR(period) / Close` |
 | `BBWidth` | `period` `[5..100]`, `mult` `[1.0..3.5]` | `[20, 2.0]` | `(BBUpper - BBLower) / BBMid` |
 
-### `Volume` Domain (2 series)
+### `Volume` Domain (3 series)
 
 | Name | Parameters & Bounds | Default Sets | Notes / Formula |
 |---|---|---|---|
 | `Volume` | — | `[]` | Bar volume |
 | `VolumeSMA` | `period` `[2..200]` | `[10], [20], [50]` | Simple moving average of `Volume` |
+| `RelativeVolume` | `period` `[5..100]` | `[20], [50]` | `Volume / VolumeSMA(period)` |
 
 !!! note "Warmup handling"
     All warmup bars return `f64::NAN`. Any comparison, cross, or trend leaf referencing a `NaN` value evaluates to `false` (never triggers spurious signals).

@@ -222,6 +222,7 @@ impl BoolExpr {
                         }
                         match left_meta.domain {
                             SeriesDomain::Oscillator100 | SeriesDomain::OscillatorCentered => {}
+                            _ if matches!(left.indicator.as_str(), "RelativeVolume" | "ATRPct") => {}
                             other => {
                                 return Err(GeneticError::InvalidGenome(format!(
                                     "Constant comparison not allowed for domain {:?} ({})",

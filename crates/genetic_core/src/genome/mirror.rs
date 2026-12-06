@@ -15,6 +15,10 @@ pub fn mirror_indicator_name(name: &str) -> &str {
         "DonchianLow" => "DonchianHigh",
         "PrevSessionHigh" => "PrevSessionLow",
         "PrevSessionLow" => "PrevSessionHigh",
+        "DIPlus" => "DIMinus",
+        "DIMinus" => "DIPlus",
+        "HighestPrev" => "LowestPrev",
+        "LowestPrev" => "HighestPrev",
         other => other,
     }
 }

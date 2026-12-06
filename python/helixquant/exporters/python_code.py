@@ -305,6 +305,114 @@ def compute_series(df: pd.DataFrame, day_idx: np.ndarray, name: str, params: lis
         return out
     if name == "VolumeSMA":
         return compute_sma(v, round(params[0]))
+    if name == "ZScoreClose":
+        p = round(params[0])
+        out = np.full(n, np.nan, dtype=np.float64)
+        for i in range(p - 1, n):
+            win = c[i + 1 - p : i + 1]
+            m = float(np.mean(win))
+            sd = float(np.std(win))
+            out[i] = (c[i] - m) / sd if sd > 1e-12 else 0.0
+        return out
+    if name == "PPO":
+        ef = compute_ema(c, round(params[0]))
+        es = compute_ema(c, round(params[1]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        valid = (~np.isnan(ef)) & (~np.isnan(es)) & (np.abs(es) > 1e-12)
+        out[valid] = 100.0 * (ef[valid] - es[valid]) / es[valid]
+        return out
+    if name == "ATRPct":
+        atr = compute_atr(h, l, c, round(params[0]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        valid = (~np.isnan(atr)) & (np.abs(c) > 1e-12)
+        out[valid] = 100.0 * atr[valid] / c[valid]
+        return out
+    if name in ("DIPlus", "DIMinus"):
+        p = round(params[0])
+        di_p = np.full(n, np.nan, dtype=np.float64)
+        di_m = np.full(n, np.nan, dtype=np.float64)
+        if p > 0 and n > p:
+            pf = float(p)
+            tr_s = dm_p_s = dm_m_s = 0.0
+            for i in range(1, n):
+                tr = max(h[i] - l[i], abs(h[i] - c[i - 1]), abs(l[i] - c[i - 1]))
+                up = h[i] - h[i - 1]
+                dn = l[i - 1] - l[i]
+                dm_p = up if (up > dn and up > 0) else 0.0
+                dm_m = dn if (dn > up and dn > 0) else 0.0
+                if i <= p:
+                    tr_s += tr
+                    dm_p_s += dm_p
+                    dm_m_s += dm_m
+                    if i == p:
+                        di_p[i] = (100.0 * dm_p_s / tr_s) if tr_s > 0 else 0.0
+                        di_m[i] = (100.0 * dm_m_s / tr_s) if tr_s > 0 else 0.0
+                else:
+                    tr_s = tr_s - (tr_s / pf) + tr
+                    dm_p_s = dm_p_s - (dm_p_s / pf) + dm_p
+                    dm_m_s = dm_m_s - (dm_m_s / pf) + dm_m
+                    di_p[i] = (100.0 * dm_p_s / tr_s) if tr_s > 0 else 0.0
+                    di_m[i] = (100.0 * dm_m_s / tr_s) if tr_s > 0 else 0.0
+        return di_p if name == "DIPlus" else di_m
+    if name == "MFI":
+        p = round(params[0])
+        out = np.full(n, np.nan, dtype=np.float64)
+        if p > 0 and n > p:
+            tp = (h + l + c) / 3.0
+            raw_mf = tp * v
+            for i in range(p, n):
+                pos = neg = 0.0
+                for j in range(i + 1 - p, i + 1):
+                    if tp[j] > tp[j - 1]:
+                        pos += raw_mf[j]
+                    elif tp[j] < tp[j - 1]:
+                        neg += raw_mf[j]
+                out[i] = (50.0 if pos == 0 else 100.0) if neg == 0 else 100.0 - 100.0 / (1.0 + pos / neg)
+        return out
+    if name == "Supertrend":
+        p, mult = round(params[0]), float(params[1])
+        out = np.full(n, np.nan, dtype=np.float64)
+        if p > 0 and n >= p:
+            atr = compute_atr(h, l, c, p)
+            prev_u = prev_l = np.nan
+            d = 1
+            for i in range(p - 1, n):
+                if math.isnan(atr[i]):
+                    continue
+                hl2 = 0.5 * (h[i] + l[i])
+                bu = hl2 + mult * atr[i]
+                bl = hl2 - mult * atr[i]
+                if math.isnan(prev_u):
+                    prev_u, prev_l = bu, bl
+                    d = 1 if c[i] >= hl2 else -1
+                else:
+                    fu = bu if (bu < prev_u or c[i - 1] > prev_u) else prev_u
+                    fl = bl if (bl > prev_l or c[i - 1] < prev_l) else prev_l
+                    if d == 1 and c[i] < fl:
+                        d = -1
+                    elif d == -1 and c[i] > fu:
+                        d = 1
+                    prev_u, prev_l = fu, fl
+                out[i] = prev_l if d == 1 else prev_u
+        return out
+    if name == "RelativeVolume":
+        vsma = compute_sma(v, round(params[0]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        valid = (~np.isnan(vsma)) & (vsma > 1e-12)
+        out[valid] = v[valid] / vsma[valid]
+        return out
+    if name == "HighestPrev":
+        p = round(params[0])
+        out = np.full(n, np.nan, dtype=np.float64)
+        for i in range(p, n):
+            out[i] = float(np.max(h[i - p : i]))
+        return out
+    if name == "LowestPrev":
+        p = round(params[0])
+        out = np.full(n, np.nan, dtype=np.float64)
+        for i in range(p, n):
+            out[i] = float(np.min(l[i - p : i]))
+        return out
     raise ValueError(f"Unsupported indicator: {name}")
 
 

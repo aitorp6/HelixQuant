@@ -370,3 +370,86 @@ def test_ninjascript_all_risk_modes_and_remaining_indicators():
     assert "(CurrentBar - entryBarIdx + 1) >= 15" in cs_code
     assert '"MaxBars"' in cs_code
     assert cs_code.count("{") == cs_code.count("}")
+
+
+def test_new_indicators_rust_python_and_ninjascript_parity():
+    g = _sample_genome()
+    g["direction"] = "LongShortSymmetric"
+    g["entry_long"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "Supertrend", "params": [10.0, 2.0], "shift": 0}}}},
+            {
+                "And": [
+                    {"Cmp": {"left": {"indicator": "DIPlus", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "DIMinus", "params": [14.0], "shift": 0}}}},
+                    {
+                        "And": [
+                            {"Cmp": {"left": {"indicator": "MFI", "params": [14.0], "shift": 0}, "op": "Lt", "right": {"Const": 75.0}}},
+                            {
+                                "And": [
+                                    {"Cmp": {"left": {"indicator": "ZScoreClose", "params": [20.0], "shift": 0}, "op": "Gt", "right": {"Const": -1.5}}},
+                                    {
+                                        "And": [
+                                            {"Cmp": {"left": {"indicator": "PPO", "params": [12.0, 26.0], "shift": 0}, "op": "Gt", "right": {"Const": -0.5}}},
+                                            {
+                                                "And": [
+                                                    {"Cmp": {"left": {"indicator": "ATRPct", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Const": 0.01}}},
+                                                    {
+                                                        "And": [
+                                                            {"Cmp": {"left": {"indicator": "RelativeVolume", "params": [20.0], "shift": 0}, "op": "Gt", "right": {"Const": 0.5}}},
+                                                            {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "LowestPrev", "params": [10.0], "shift": 0}}}},
+                                                        ]
+                                                    },
+                                                ]
+                                            },
+                                        ]
+                                    },
+                                ]
+                            },
+                        ]
+                    },
+                ]
+            },
+        ]
+    }
+    g["entry_short"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Lt", "right": {"Series": {"indicator": "Supertrend", "params": [10.0, 2.0], "shift": 0}}}},
+            {
+                "And": [
+                    {"Cmp": {"left": {"indicator": "DIMinus", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "DIPlus", "params": [14.0], "shift": 0}}}},
+                    {
+                        "And": [
+                            {"Cmp": {"left": {"indicator": "MFI", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Const": 25.0}}},
+                            {
+                                "And": [
+                                    {"Cmp": {"left": {"indicator": "ZScoreClose", "params": [20.0], "shift": 0}, "op": "Lt", "right": {"Const": 1.5}}},
+                                    {
+                                        "And": [
+                                            {"Cmp": {"left": {"indicator": "PPO", "params": [12.0, 26.0], "shift": 0}, "op": "Lt", "right": {"Const": 0.5}}},
+                                            {
+                                                "And": [
+                                                    {"Cmp": {"left": {"indicator": "ATRPct", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Const": 0.01}}},
+                                                    {
+                                                        "And": [
+                                                            {"Cmp": {"left": {"indicator": "RelativeVolume", "params": [20.0], "shift": 0}, "op": "Gt", "right": {"Const": 0.5}}},
+                                                            {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Lt", "right": {"Series": {"indicator": "HighestPrev", "params": [10.0], "shift": 0}}}},
+                                                        ]
+                                                    },
+                                                ]
+                                            },
+                                        ]
+                                    },
+                                ]
+                            },
+                        ]
+                    },
+                ]
+            },
+        ]
+    }
+    _assert_rust_python_parity(g)
+
+    cs_code, _ = export_strategy("ninjascript", g, {"strategy_name": "New10Inds"})
+    for helper in ("HqSupertrendStep(", "HqDiStep(", "HqMfi(", "HqZScoreClose(", "HqHighestPrev(", "HqLowestPrev("):
+        assert helper in cs_code
+    assert cs_code.count("{") == cs_code.count("}")

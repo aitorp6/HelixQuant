@@ -108,8 +108,8 @@ pub fn random_params_for<R: Rng + ?Sized>(rng: &mut R, meta: &IndicatorMetadata)
             }
         })
         .collect();
-    // Ensure MACD fast < slow invariant if MACD indicator
-    if meta.name.starts_with("MACD") && params.len() >= 2 && params[0] >= params[1] {
+    // Ensure MACD / PPO fast < slow invariant
+    if (meta.name.starts_with("MACD") || meta.name == "PPO") && params.len() >= 2 && params[0] >= params[1] {
         params[0] = (params[1] - 4.0).max(2.0);
     }
     params
@@ -143,7 +143,24 @@ pub fn random_leaf<R: Rng + ?Sized>(
 
     let same_domain: Vec<&IndicatorMetadata> = pool
         .iter()
-        .filter(|m| m.domain == left_meta.domain)
+        .filter(|m| {
+            if m.domain != left_meta.domain {
+                return false;
+            }
+            if left_meta.name == "RelativeVolume" {
+                return m.name == "RelativeVolume";
+            }
+            if m.name == "RelativeVolume" {
+                return false;
+            }
+            if left_meta.name == "ATRPct" {
+                return m.name == "ATRPct";
+            }
+            if m.name == "ATRPct" {
+                return false;
+            }
+            true
+        })
         .collect();
 
     let kind = rng.gen_range(0..10);
@@ -159,7 +176,7 @@ pub fn random_leaf<R: Rng + ?Sized>(
     let can_const = matches!(
         left_meta.domain,
         SeriesDomain::Oscillator100 | SeriesDomain::OscillatorCentered
-    );
+    ) || matches!(left_meta.name.as_str(), "RelativeVolume" | "ATRPct");
 
     let right = if can_const && (same_domain.len() <= 1 || rng.gen_bool(0.65)) {
         let c = match left_meta.domain {
@@ -169,11 +186,23 @@ pub fn random_leaf<R: Rng + ?Sized>(
                     [-150.0, -100.0, 0.0, 100.0, 150.0][rng.gen_range(0..5)]
                 } else if left_meta.name == "ROC" {
                     [-2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0][rng.gen_range(0..7)]
+                } else if left_meta.name == "ZScoreClose" {
+                    [-2.5, -2.0, -1.5, -1.0, 0.0, 1.0, 1.5, 2.0, 2.5][rng.gen_range(0..9)]
+                } else if left_meta.name == "PPO" {
+                    [-1.0, -0.5, 0.0, 0.5, 1.0][rng.gen_range(0..5)]
                 } else {
                     0.0
                 }
             }
-            _ => 0.0,
+            _ => {
+                if left_meta.name == "RelativeVolume" {
+                    [0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5][rng.gen_range(0..7)]
+                } else if left_meta.name == "ATRPct" {
+                    [0.25, 0.5, 1.0, 1.5, 2.0, 3.0][rng.gen_range(0..6)]
+                } else {
+                    0.0
+                }
+            }
         };
         Operand::Const(c)
     } else {

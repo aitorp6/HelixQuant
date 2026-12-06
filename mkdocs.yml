@@ -76,7 +76,7 @@ nav:
       - Reports & Artifacts: guide/reporting.md
       - Strategy Exporters: guide/exporters.md
   - Reference:
-      - Built-in Indicators (32): reference/indicators.md
+      - Built-in Indicators (42): reference/indicators.md
       - Fitness & Backtest Metrics: reference/metrics.md
       - Genome JSON Schema: reference/genome-schema.md
   - Development:

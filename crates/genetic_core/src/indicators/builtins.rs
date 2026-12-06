@@ -41,6 +41,17 @@ pub fn register_all(registry: &mut IndicatorRegistry) {
     registry.register(Box::new(PrevSessionHighInd));
     registry.register(Box::new(PrevSessionLowInd));
     registry.register(Box::new(VolumeSmaInd));
+
+    registry.register(Box::new(ZScoreCloseInd));
+    registry.register(Box::new(PpoInd));
+    registry.register(Box::new(AtrPctInd));
+    registry.register(Box::new(DiPlusInd));
+    registry.register(Box::new(DiMinusInd));
+    registry.register(Box::new(MfiInd));
+    registry.register(Box::new(SupertrendInd));
+    registry.register(Box::new(RelativeVolumeInd));
+    registry.register(Box::new(HighestPrevInd));
+    registry.register(Box::new(LowestPrevInd));
 }
 
 // --- Math helpers shared across indicators ---
@@ -984,6 +995,358 @@ impl IndicatorPlugin for VolumeSmaInd {
     }
 }
 
+fn compute_di(data: &MarketData, period: usize) -> (Vec<f64>, Vec<f64>) {
+    let n = data.len();
+    let mut di_plus = vec![f64::NAN; n];
+    let mut di_minus = vec![f64::NAN; n];
+    if period == 0 || n <= period {
+        return (di_plus, di_minus);
+    }
+    let p = period as f64;
+    let mut tr_s = 0.0;
+    let mut dm_plus_s = 0.0;
+    let mut dm_minus_s = 0.0;
+    for i in 1..n {
+        let hl = data.high[i] - data.low[i];
+        let hc = (data.high[i] - data.close[i - 1]).abs();
+        let lc = (data.low[i] - data.close[i - 1]).abs();
+        let tr = hl.max(hc).max(lc);
+        let up = data.high[i] - data.high[i - 1];
+        let dn = data.low[i - 1] - data.low[i];
+        let dm_p = if up > dn && up > 0.0 { up } else { 0.0 };
+        let dm_m = if dn > up && dn > 0.0 { dn } else { 0.0 };
+        if i <= period {
+            tr_s += tr;
+            dm_plus_s += dm_p;
+            dm_minus_s += dm_m;
+            if i == period {
+                if tr_s > 0.0 {
+                    di_plus[i] = 100.0 * dm_plus_s / tr_s;
+                    di_minus[i] = 100.0 * dm_minus_s / tr_s;
+                } else {
+                    di_plus[i] = 0.0;
+                    di_minus[i] = 0.0;
+                }
+            }
+        } else {
+            tr_s = tr_s - (tr_s / p) + tr;
+            dm_plus_s = dm_plus_s - (dm_plus_s / p) + dm_p;
+            dm_minus_s = dm_minus_s - (dm_minus_s / p) + dm_m;
+            if tr_s > 0.0 {
+                di_plus[i] = 100.0 * dm_plus_s / tr_s;
+                di_minus[i] = 100.0 * dm_minus_s / tr_s;
+            } else {
+                di_plus[i] = 0.0;
+                di_minus[i] = 0.0;
+            }
+        }
+    }
+    (di_plus, di_minus)
+}
+
+pub struct ZScoreCloseInd;
+impl IndicatorPlugin for ZScoreCloseInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ZScoreClose".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(5.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n < p { return out; }
+        let pf = p as f64;
+        let mut sum = 0.0;
+        let mut sum_sq = 0.0;
+        for i in 0..p {
+            sum += data.close[i];
+            sum_sq += data.close[i] * data.close[i];
+        }
+        for i in (p - 1)..n {
+            if i >= p {
+                let old = data.close[i - p];
+                let cur = data.close[i];
+                sum += cur - old;
+                sum_sq += cur * cur - old * old;
+            }
+            let m = sum / pf;
+            let sd = ((sum_sq / pf) - m * m).max(0.0).sqrt();
+            out[i] = if sd > 1e-12 { (data.close[i] - m) / sd } else { 0.0 };
+        }
+        out
+    }
+}
+
+pub struct PpoInd;
+impl IndicatorPlugin for PpoInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "PPO".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["fast".into(), "slow".into()],
+            default_param_sets: vec![vec![12.0, 26.0]],
+            min_warmup_hint: 60,
+            param_specs: vec![
+                ParamSpec { name: "fast".to_string(), min: 4.0, max: 30.0, is_int: true },
+                ParamSpec { name: "slow".to_string(), min: 15.0, max: 60.0, is_int: true },
+            ],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let ef = compute_ema(&data.close, params[0].round() as usize);
+        let es = compute_ema(&data.close, params[1].round() as usize);
+        (0..data.len())
+            .map(|i| {
+                if !ef[i].is_nan() && !es[i].is_nan() && es[i].abs() > 1e-12 {
+                    100.0 * (ef[i] - es[i]) / es[i]
+                } else {
+                    f64::NAN
+                }
+            })
+            .collect()
+    }
+}
+
+pub struct AtrPctInd;
+impl IndicatorPlugin for AtrPctInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ATRPct".to_string(),
+            domain: SeriesDomain::Volatility,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![14.0], vec![21.0]],
+            min_warmup_hint: 42,
+            param_specs: vec![period_spec(2.0, 100.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let atr = compute_atr(data, params[0].round() as usize);
+        (0..data.len())
+            .map(|i| {
+                if !atr[i].is_nan() && data.close[i].abs() > 1e-12 {
+                    100.0 * atr[i] / data.close[i]
+                } else {
+                    f64::NAN
+                }
+            })
+            .collect()
+    }
+}
+
+pub struct DiPlusInd;
+impl IndicatorPlugin for DiPlusInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "DIPlus".to_string(),
+            domain: SeriesDomain::Oscillator100,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![14.0], vec![20.0]],
+            min_warmup_hint: 45,
+            param_specs: vec![period_spec(5.0, 50.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_di(data, params[0].round() as usize).0
+    }
+}
+
+pub struct DiMinusInd;
+impl IndicatorPlugin for DiMinusInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "DIMinus".to_string(),
+            domain: SeriesDomain::Oscillator100,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![14.0], vec![20.0]],
+            min_warmup_hint: 45,
+            param_specs: vec![period_spec(5.0, 50.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_di(data, params[0].round() as usize).1
+    }
+}
+
+pub struct MfiInd;
+impl IndicatorPlugin for MfiInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "MFI".to_string(),
+            domain: SeriesDomain::Oscillator100,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![14.0], vec![21.0]],
+            min_warmup_hint: 42,
+            param_specs: vec![period_spec(2.0, 50.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n <= p { return out; }
+        let tp: Vec<f64> = (0..n).map(|i| (data.high[i] + data.low[i] + data.close[i]) / 3.0).collect();
+        let raw_mf: Vec<f64> = (0..n).map(|i| tp[i] * data.volume[i]).collect();
+        for i in p..n {
+            let mut pos = 0.0;
+            let mut neg = 0.0;
+            for j in (i + 1 - p)..=i {
+                if tp[j] > tp[j - 1] {
+                    pos += raw_mf[j];
+                } else if tp[j] < tp[j - 1] {
+                    neg += raw_mf[j];
+                }
+            }
+            out[i] = if neg == 0.0 {
+                if pos == 0.0 { 50.0 } else { 100.0 }
+            } else {
+                100.0 - 100.0 / (1.0 + pos / neg)
+            };
+        }
+        out
+    }
+}
+
+pub struct SupertrendInd;
+impl IndicatorPlugin for SupertrendInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "Supertrend".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".into(), "mult".into()],
+            default_param_sets: vec![vec![10.0, 3.0], vec![14.0, 2.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![
+                period_spec(5.0, 50.0),
+                ParamSpec { name: "mult".to_string(), min: 1.0, max: 5.0, is_int: false },
+            ],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let mult = params[1];
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n < p { return out; }
+        let atr = compute_atr(data, p);
+        let mut prev_upper = f64::NAN;
+        let mut prev_lower = f64::NAN;
+        let mut dir: i32 = 1;
+        for i in (p - 1)..n {
+            if atr[i].is_nan() { continue; }
+            let hl2 = 0.5 * (data.high[i] + data.low[i]);
+            let bu = hl2 + mult * atr[i];
+            let bl = hl2 - mult * atr[i];
+            if prev_upper.is_nan() {
+                prev_upper = bu;
+                prev_lower = bl;
+                dir = if data.close[i] >= hl2 { 1 } else { -1 };
+            } else {
+                let fu = if bu < prev_upper || data.close[i - 1] > prev_upper { bu } else { prev_upper };
+                let fl = if bl > prev_lower || data.close[i - 1] < prev_lower { bl } else { prev_lower };
+                dir = if dir == 1 && data.close[i] < fl {
+                    -1
+                } else if dir == -1 && data.close[i] > fu {
+                    1
+                } else {
+                    dir
+                };
+                prev_upper = fu;
+                prev_lower = fl;
+            }
+            out[i] = if dir == 1 { prev_lower } else { prev_upper };
+        }
+        out
+    }
+}
+
+pub struct RelativeVolumeInd;
+impl IndicatorPlugin for RelativeVolumeInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "RelativeVolume".to_string(),
+            domain: SeriesDomain::Volume,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(5.0, 100.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let vsma = compute_sma(&data.volume, params[0].round() as usize);
+        (0..data.len())
+            .map(|i| {
+                if !vsma[i].is_nan() && vsma[i] > 1e-12 {
+                    data.volume[i] / vsma[i]
+                } else {
+                    f64::NAN
+                }
+            })
+            .collect()
+    }
+}
+
+pub struct HighestPrevInd;
+impl IndicatorPlugin for HighestPrevInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "HighestPrev".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![10.0], vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(2.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n <= p { return out; }
+        for i in p..n {
+            let mut hh = f64::NEG_INFINITY;
+            for j in (i - p)..i {
+                if data.high[j] > hh { hh = data.high[j]; }
+            }
+            out[i] = hh;
+        }
+        out
+    }
+}
+
+pub struct LowestPrevInd;
+impl IndicatorPlugin for LowestPrevInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "LowestPrev".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![10.0], vec![20.0], vec![50.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(2.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = params[0].round() as usize;
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if p == 0 || n <= p { return out; }
+        for i in p..n {
+            let mut ll = f64::INFINITY;
+            for j in (i - p)..i {
+                if data.low[j] < ll { ll = data.low[j]; }
+            }
+            out[i] = ll;
+        }
+        out
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1124,6 +1487,49 @@ mod tests {
         let cci = reg.get("CCI").unwrap().compute(&md, &[5.0]);
         assert!(cci[3].is_nan());
         assert!(cci[4].is_finite());
+
+        // ZScoreClose(5)
+        let zs = reg.get("ZScoreClose").unwrap().compute(&md, &[5.0]);
+        assert!(zs[3].is_nan());
+        assert!(zs[4].is_finite());
+
+        // PPO(3, 6)
+        let ppo = reg.get("PPO").unwrap().compute(&md, &[3.0, 6.0]);
+        assert!(ppo[4].is_nan());
+        assert!(ppo[5].is_finite());
+
+        // ATRPct(5)
+        let atrp = reg.get("ATRPct").unwrap().compute(&md, &[5.0]);
+        assert!(atrp[3].is_nan());
+        assert!((atrp[4] - 100.0 * atr5[4] / md.close[4]).abs() < 1e-9);
+
+        // DIPlus(5) & DIMinus(5)
+        let dip = reg.get("DIPlus").unwrap().compute(&md, &[5.0]);
+        let dim = reg.get("DIMinus").unwrap().compute(&md, &[5.0]);
+        assert!(dip[4].is_nan() && dim[4].is_nan());
+        assert!(dip[5].is_finite() && dim[5].is_finite());
+
+        // MFI(5)
+        let mfi = reg.get("MFI").unwrap().compute(&md, &[5.0]);
+        assert!(mfi[4].is_nan());
+        assert!(mfi[5] >= 0.0 && mfi[5] <= 100.0);
+
+        // Supertrend(5, 2.0)
+        let st = reg.get("Supertrend").unwrap().compute(&md, &[5.0, 2.0]);
+        assert!(st[3].is_nan());
+        assert!(st[4].is_finite());
+
+        // RelativeVolume(3)
+        let rvol = reg.get("RelativeVolume").unwrap().compute(&md, &[3.0]);
+        assert!(rvol[1].is_nan());
+        assert!((rvol[2] - md.volume[2] / vsma[2]).abs() < 1e-9);
+
+        // HighestPrev(4) & LowestPrev(4) strictly exclude bar i
+        let hp = reg.get("HighestPrev").unwrap().compute(&md, &[4.0]);
+        let lp = reg.get("LowestPrev").unwrap().compute(&md, &[4.0]);
+        assert!(hp[3].is_nan() && lp[3].is_nan());
+        assert!((hp[4] - exp_dh3).abs() < 1e-12);
+        assert!((lp[4] - exp_dl3).abs() < 1e-12);
     }
 
     #[test]
@@ -1153,7 +1559,7 @@ mod tests {
 
         let reg = IndicatorRegistry::with_builtins();
         let metas = reg.list_metadata();
-        assert_eq!(metas.len(), 32);
+        assert_eq!(metas.len(), 42);
 
         for meta in &metas {
             let params: Vec<f64> = meta
