@@ -200,8 +200,10 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 | `allow_atr_stops` | `bool` (`true`) | Allow `AtrMultiple` stops/targets |
 | `allow_trailing` | `bool` (`true`) | Allow evolving `TrailingStop` |
 | `allow_breakeven` | `bool` (`true`) | Allow evolving `BreakevenTrigger` |
-| `max_bars_range` | `[int, int] \| null` (`null`) | Optional `[min, max]` time-stop bar range |
-| `enabled_indicators` | `list[str]` (`[]`) | Empty list enables all 32 indicators; otherwise restrict to named indicators |
+| `max_bars_range` | `[int, int] \| null` (`null`) | Optional `[min, max]` time-stop bar range (evolved via `mutate_risk`) |
+| `allow_pure_time_exit` | `bool` (`false`) | Allow `StopSpec::None` on SL/TP when `max_bars_range` is set (pure time-based exits) |
+| `entry_windows` | `list[str] \| null` (`[]`) | Optional multiple intraday entry windows (e.g., `["09:30-11:30", "14:00-15:30"]`), overriding single `entry_start`/`entry_end` |
+| `enabled_indicators` | `list[str]` (`[]`) | Empty list enables all 42 indicators; otherwise restrict to named indicators |
 
 !!! info "Semantic Mirroring in `LongShortSymmetric`"
     When `direction: LongShortSymmetric` is active, only `entry_long` (and optional `exit_long`) evolve and count toward `max_nodes` / parsimony penalties. `entry_short` and `exit_short` are derived automatically:
@@ -214,8 +216,8 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 
 ### `in_sample`, `validation`, `test`
 
-- **`in_sample`:** `pct` (`0.60`; up to `1.0` when `validation.enabled: false` and `test.enabled: false`, or `in_sample.pct + validation.pct <= 1.0` when `test.enabled: false`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance` — all optional `null` by default — plus optional `synthetic` center filter), and `strict_discard`.
-- **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance`, and/or `synthetic`), plus `strict_discard`.
+- **`in_sample`:** `pct` (`0.60`; up to `1.0` when `validation.enabled: false` and `test.enabled: false`, or `in_sample.pct + validation.pct <= 1.0` when `test.enabled: false`), `fitness` (`mode`, `scalar_weights`, `nsga2_objectives`, `parsimony_coeff`), `filters` (`min_trades`, `max_drawdown_pct`, `min_profit_factor`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance`, `max_outlier_dependency_pct`, `min_trades_per_year`, `max_trades_per_year` — all optional `null` by default — plus optional `synthetic` center filter), and `strict_discard`.
+- **`validation`:** `enabled` (`true`), `pct` (`0.20`), `filters` (`enabled: false` by default = evaluate-only keeping IS ranking; when `true`, applies `min_trades`, `min_profit_factor`, `min_net_profit`, `min_sharpe`, `min_calmar`, `max_drawdown_pct`, `min_equity_r2`, `min_k_ratio`, `max_dd_duration_days`, `max_ulcer_index`, `max_lake_ratio`, `min_sqn`, `min_directional_balance`, `max_outlier_dependency_pct`, `min_trades_per_year`, `max_trades_per_year`, and/or `synthetic`), plus `strict_discard`.
 - **`test`:** `enabled` (`false` by default = Test split is never evaluated or touched) and `show_in_report` (`false` = OOS Lockbox Mode when `test.enabled: true`).
 
 See [Metrics Reference](../reference/metrics.md), [Backtesting & Validation](validation.md), and [Research Methodology & OOS Lockbox](methodology.md).

@@ -86,6 +86,12 @@ pub struct BacktestMetrics {
     pub directional_balance: f64,
     #[serde(default)]
     pub payoff_ratio: f64,
+    #[serde(default)]
+    pub net_profit_ex_top3: f64,
+    #[serde(default)]
+    pub outlier_dependency_pct: f64,
+    #[serde(default)]
+    pub trades_per_year: f64,
     pub avg_bars_in_trade: f64,
     pub long_trades: usize,
     pub long_net_profit: f64,
@@ -119,6 +125,7 @@ pub struct TradeStatsAccum {
     pub short_net_profit: f64,
     pub sum_pnl: f64,
     pub sum_pnl_sq: f64,
+    pub top3_wins: [f64; 3],
 }
 
 impl TradeStatsAccum {
@@ -139,6 +146,7 @@ impl TradeStatsAccum {
             short_net_profit: 0.0,
             sum_pnl: 0.0,
             sum_pnl_sq: 0.0,
+            top3_wins: [0.0; 3],
         }
     }
 
@@ -153,6 +161,16 @@ impl TradeStatsAccum {
         if net_pnl > 0.0 {
             self.winning_trades += 1;
             self.gross_profit += net_pnl;
+            if net_pnl > self.top3_wins[0] {
+                self.top3_wins[2] = self.top3_wins[1];
+                self.top3_wins[1] = self.top3_wins[0];
+                self.top3_wins[0] = net_pnl;
+            } else if net_pnl > self.top3_wins[1] {
+                self.top3_wins[2] = self.top3_wins[1];
+                self.top3_wins[1] = net_pnl;
+            } else if net_pnl > self.top3_wins[2] {
+                self.top3_wins[2] = net_pnl;
+            }
         } else {
             self.losing_trades += 1;
             self.gross_loss += net_pnl.abs();
@@ -520,6 +538,19 @@ pub fn compute_metrics_with_timestamps(
         0.0
     };
 
+    let top3_sum: f64 = accum.top3_wins.iter().sum();
+    let net_profit_ex_top3 = accum.net_profit - top3_sum;
+    let outlier_dependency_pct = if accum.net_profit > 1e-9 {
+        (top3_sum / accum.net_profit * 100.0).clamp(0.0, 100.0)
+    } else {
+        0.0
+    };
+    let trades_per_year = if d_len > 0 {
+        (n as f64) / ((d_len as f64) / 252.0).max(1.0 / 252.0)
+    } else {
+        0.0
+    };
+
     BacktestMetrics {
         net_profit: accum.net_profit,
         gross_profit: accum.gross_profit,
@@ -550,6 +581,9 @@ pub fn compute_metrics_with_timestamps(
         monthly_win_rate,
         directional_balance,
         payoff_ratio,
+        net_profit_ex_top3,
+        outlier_dependency_pct,
+        trades_per_year,
         avg_bars_in_trade,
         long_trades: accum.long_trades,
         long_net_profit: accum.long_net_profit,

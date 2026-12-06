@@ -142,6 +142,7 @@ mod tests {
                 entry_end_min: 950,
                 eod_flat_min: Some(960),
                 allowed_days_mask: 0b0111_1111,
+                ..Default::default()
             },
         );
         let cfg = BacktestConfig {
@@ -469,6 +470,7 @@ mod tests {
                 entry_end_min: 480,
                 eod_flat_min: None,
                 allowed_days_mask: 0b0000_0010,
+                ..Default::default()
             },
         );
         let res_ov = run_backtest(&md_ov, &IndicatorCache::new(), &reg, &g_ov, &cfg).unwrap();

@@ -566,11 +566,14 @@ def run_strategy(df: pd.DataFrame, start_idx: int = 0, end_idx: int | None = Non
     max_bars = risk.get("max_bars_in_trade")
     start_m = sess.get("entry_start_min", 0)
     end_m = sess.get("entry_end_min", 1439)
+    entry_windows = sess.get("entry_windows") or []
     days_mask = sess.get("allowed_days_mask", 0b01111111)
 
     def _allows(m: int, d: int) -> bool:
         if (days_mask & (1 << min(d, 6))) == 0:
             return False
+        if entry_windows:
+            return any((s <= m <= e) if s <= e else (m >= s or m <= e) for s, e in entry_windows)
         return (start_m <= m <= end_m) if start_m <= end_m else (m >= start_m or m <= end_m)
 
     def _close(p, bar_i, px, reason):

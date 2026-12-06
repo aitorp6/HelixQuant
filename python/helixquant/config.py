@@ -152,12 +152,14 @@ class GrammarModel(BaseModel):
     entry_end_min: int = 1439
     eod_flat_min: int | None = None
     allowed_days_mask: int = 0b0111_1111
+    entry_windows: list[tuple[int, int]] = Field(default_factory=list)
     sl_ticks_range: tuple[int, int] = (8, 80)
     tp_ticks_range: tuple[int, int] = (12, 160)
     allow_atr_stops: bool = True
     allow_trailing: bool = True
     allow_breakeven: bool = True
     max_bars_range: tuple[int, int] | None = None
+    allow_pure_time_exit: bool = False
     enabled_indicators: list[str] = Field(default_factory=list)
 
     @model_validator(mode="before")
@@ -200,6 +202,32 @@ class GrammarModel(BaseModel):
     @classmethod
     def _validate_eod_time(cls, v: Any) -> int | None:
         return parse_time_to_minutes(v, allow_none=True)
+
+    @field_validator("entry_windows", mode="before")
+    @classmethod
+    def _validate_entry_windows(cls, v: Any) -> list[tuple[int, int]]:
+        if v is None:
+            return []
+        if not isinstance(v, list):
+            raise ValueError("entry_windows must be a list of 'HH:MM-HH:MM' strings or [start, end] pairs")
+        parsed: list[tuple[int, int]] = []
+        for item in v:
+            if isinstance(item, str):
+                if "-" not in item:
+                    raise ValueError(f"Invalid entry_windows item {item!r}; expected 'HH:MM-HH:MM'")
+                left, right = item.split("-", 1)
+                s = parse_time_to_minutes(left.strip(), allow_none=False)
+                e = parse_time_to_minutes(right.strip(), allow_none=False)
+                assert s is not None and e is not None
+                parsed.append((s, e))
+            elif isinstance(item, (list, tuple)) and len(item) == 2:
+                s = parse_time_to_minutes(item[0], allow_none=False)
+                e = parse_time_to_minutes(item[1], allow_none=False)
+                assert s is not None and e is not None
+                parsed.append((s, e))
+            else:
+                raise ValueError(f"Invalid entry_windows item {item!r}; expected 'HH:MM-HH:MM' or [start, end]")
+        return parsed
 
     @model_validator(mode="after")
     def _validate_bounds(self) -> "GrammarModel":
@@ -470,6 +498,26 @@ def _validate_extra_metric_filters(flt: Any, prefix: str) -> None:
         raise ValueError(
             f"{prefix}.min_directional_balance must be in [0, 1], got {flt.min_directional_balance}"
         )
+    if flt.max_outlier_dependency_pct is not None and not (0.0 <= flt.max_outlier_dependency_pct <= 100.0):
+        raise ValueError(
+            f"{prefix}.max_outlier_dependency_pct must be in [0, 100], got {flt.max_outlier_dependency_pct}"
+        )
+    if flt.min_trades_per_year is not None and flt.min_trades_per_year < 0:
+        raise ValueError(
+            f"{prefix}.min_trades_per_year must be >= 0, got {flt.min_trades_per_year}"
+        )
+    if flt.max_trades_per_year is not None and flt.max_trades_per_year < 0:
+        raise ValueError(
+            f"{prefix}.max_trades_per_year must be >= 0, got {flt.max_trades_per_year}"
+        )
+    if (
+        flt.min_trades_per_year is not None
+        and flt.max_trades_per_year is not None
+        and flt.min_trades_per_year > flt.max_trades_per_year
+    ):
+        raise ValueError(
+            f"{prefix}.min_trades_per_year ({flt.min_trades_per_year}) must be <= max_trades_per_year ({flt.max_trades_per_year})"
+        )
 
 
 class InSampleFiltersModel(BaseModel):
@@ -485,6 +533,9 @@ class InSampleFiltersModel(BaseModel):
     max_lake_ratio: float | None = None
     min_sqn: float | None = None
     min_directional_balance: float | None = None
+    max_outlier_dependency_pct: float | None = None
+    min_trades_per_year: float | None = None
+    max_trades_per_year: float | None = None
     synthetic: SyntheticFilterModel = Field(
         default_factory=lambda: SyntheticFilterModel(max_zscore=1.5)
     )
@@ -533,6 +584,9 @@ class ValidationFiltersModel(BaseModel):
     max_lake_ratio: float | None = None
     min_sqn: float | None = None
     min_directional_balance: float | None = None
+    max_outlier_dependency_pct: float | None = None
+    min_trades_per_year: float | None = None
+    max_trades_per_year: float | None = None
     synthetic: SyntheticFilterModel = Field(default_factory=SyntheticFilterModel)
 
     @model_validator(mode="after")
@@ -749,6 +803,9 @@ class RunConfig(BaseModel):
             "max_lake_ratio": self.in_sample.filters.max_lake_ratio,
             "min_sqn": self.in_sample.filters.min_sqn,
             "min_directional_balance": self.in_sample.filters.min_directional_balance,
+            "max_outlier_dependency_pct": self.in_sample.filters.max_outlier_dependency_pct,
+            "min_trades_per_year": self.in_sample.filters.min_trades_per_year,
+            "max_trades_per_year": self.in_sample.filters.max_trades_per_year,
         }
 
     def to_rust_evolution_dict(self, instruments_yaml: Path | None = None) -> dict[str, Any]:

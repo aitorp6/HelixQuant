@@ -51,3 +51,13 @@ Use any of the following snake_case names inside `fitness.scalar_weights` or `fi
 ## Multi-Objective NSGA-II (`mode: nsga2`)
 
 Each objective is converted to minimization internally (negating `maximize` objectives). Infeasible candidates (`total_trades < min_trades`, `max_drawdown_pct > in_sample.filters.max_drawdown_pct`, or `profit_factor < min_profit_factor`) receive a large penalty vector so feasible candidates always dominate them. Survivors are selected by Pareto **non-dominated rank** first and **crowding distance** second, preserving a diverse trade-off frontier.
+
+---
+
+## Outlier-Dependency & Trade-Frequency Metrics
+
+In addition to standard curve and trade ratios, `BacktestMetrics` computes:
+
+- **`net_profit_ex_top3`:** Total `net_profit` minus the sum of the 3 largest winning trades.
+- **`outlier_dependency_pct`:** Share (`0..100%`) of positive `net_profit` concentrated in the top 3 winning trades (filterable via `max_outlier_dependency_pct`).
+- **`trades_per_year`:** Annualized trade count (`total_trades / (trading_days / 252.0)`), filterable via `min_trades_per_year` and `max_trades_per_year`.

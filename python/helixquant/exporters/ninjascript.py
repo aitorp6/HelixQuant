@@ -705,6 +705,22 @@ class NinjaScriptExporter(BaseExporter):
         eod_min = sess.get("eod_flat_min")
         eod_hhmmss = _to_nt8_hhmmss(eod_min) if eod_min is not None else 235959
         allowed_days_mask = int(sess.get("allowed_days_mask", 127))
+        entry_windows = sess.get("entry_windows") or []
+        if entry_windows:
+            win_parts = []
+            for s_m, e_m in entry_windows:
+                s_h, e_h = _to_nt8_hhmmss(s_m), _to_nt8_hhmmss(e_m)
+                if s_h <= e_h:
+                    win_parts.append(f"(t >= {s_h} && t <= {e_h})")
+                else:
+                    win_parts.append(f"(t >= {s_h} || t <= {e_h})")
+            in_time_expr = " || ".join(win_parts)
+        else:
+            in_time_expr = (
+                "EntryStartTime <= EntryEndTime "
+                "? (t >= EntryStartTime && t <= EntryEndTime) "
+                ": (t >= EntryStartTime || t <= EntryEndTime)"
+            )
         max_bars = risk.get("max_bars_in_trade")
         warmup = int(meta.get("warmup_bars", 60))
 
@@ -966,9 +982,7 @@ namespace NinjaTrader.NinjaScript.Strategies
             int nextBarTime = (BarsPeriod.BarsPeriodType == BarsPeriodType.Minute)
                 ? ToTime(Time[0].AddMinutes(BarsPeriod.Value))
                 : t;
-            bool inTime = EntryStartTime <= EntryEndTime
-                ? (t >= EntryStartTime && t <= EntryEndTime)
-                : (t >= EntryStartTime || t <= EntryEndTime);
+            bool inTime = {in_time_expr};
             bool inWindow = inTime && {eod_entry_guard} && IsAllowedDay(Time[0]);
 
             if (Position.MarketPosition == MarketPosition.Flat && inWindow)

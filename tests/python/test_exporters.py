@@ -453,3 +453,19 @@ def test_new_indicators_rust_python_and_ninjascript_parity():
     for helper in ("HqSupertrendStep(", "HqDiStep(", "HqMfi(", "HqZScoreClose(", "HqHighestPrev(", "HqLowestPrev("):
         assert helper in cs_code
     assert cs_code.count("{") == cs_code.count("}")
+
+
+def test_entry_windows_rust_python_and_ninjascript_parity():
+    g = _sample_genome()
+    g["session"] = {
+        "entry_start_min": 570,
+        "entry_end_min": 945,
+        "eod_flat_min": 960,
+        "allowed_days_mask": 31,
+        "entry_windows": [(570, 690), (840, 930)],
+    }
+    _assert_rust_python_parity(g)
+
+    cs_code, _ = export_strategy("ninjascript", g, {"strategy_name": "MultiWindowStrat"})
+    assert "(t >= 93000 && t <= 113000) || (t >= 140000 && t <= 153000)" in cs_code
+    assert cs_code.count("{") == cs_code.count("}")

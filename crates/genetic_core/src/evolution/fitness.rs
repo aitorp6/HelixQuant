@@ -87,6 +87,12 @@ pub struct FitnessConfig {
     pub min_sqn: Option<f64>,
     #[serde(default)]
     pub min_directional_balance: Option<f64>,
+    #[serde(default)]
+    pub max_outlier_dependency_pct: Option<f64>,
+    #[serde(default)]
+    pub min_trades_per_year: Option<f64>,
+    #[serde(default)]
+    pub max_trades_per_year: Option<f64>,
 }
 
 fn default_min_trades() -> usize { 20 }
@@ -127,6 +133,9 @@ impl Default for FitnessConfig {
             max_lake_ratio: None,
             min_sqn: None,
             min_directional_balance: None,
+            max_outlier_dependency_pct: None,
+            min_trades_per_year: None,
+            max_trades_per_year: None,
         }
     }
 }
@@ -200,6 +209,21 @@ fn extra_filter_violation(metrics: &BacktestMetrics, cfg: &FitnessConfig) -> f64
     if let Some(min_db) = cfg.min_directional_balance {
         if metrics.directional_balance < min_db {
             viol += (min_db - metrics.directional_balance) * 5.0;
+        }
+    }
+    if let Some(max_out) = cfg.max_outlier_dependency_pct {
+        if metrics.outlier_dependency_pct > max_out {
+            viol += (metrics.outlier_dependency_pct - max_out) / 10.0;
+        }
+    }
+    if let Some(min_tpy) = cfg.min_trades_per_year {
+        if metrics.trades_per_year < min_tpy {
+            viol += (min_tpy - metrics.trades_per_year) / 10.0;
+        }
+    }
+    if let Some(max_tpy) = cfg.max_trades_per_year {
+        if metrics.trades_per_year > max_tpy {
+            viol += (metrics.trades_per_year - max_tpy) / 10.0;
         }
     }
     viol
@@ -288,6 +312,9 @@ mod tests {
             monthly_win_rate: 0.75,
             directional_balance: 0.65,
             payoff_ratio: 1.5,
+            net_profit_ex_top3: 3200.0,
+            outlier_dependency_pct: 36.0,
+            trades_per_year: 120.0,
             avg_bars_in_trade: 8.0,
             long_trades: 25,
             long_net_profit: 2600.0,

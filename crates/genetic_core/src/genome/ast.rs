@@ -322,6 +322,8 @@ pub struct SessionFilter {
     pub eod_flat_min: Option<u16>,
     #[serde(default = "default_days_mask")]
     pub allowed_days_mask: u8,
+    #[serde(default)]
+    pub entry_windows: Vec<(u16, u16)>,
 }
 
 impl Default for SessionFilter {
@@ -331,6 +333,7 @@ impl Default for SessionFilter {
             entry_end_min: 1439,
             eod_flat_min: None,
             allowed_days_mask: 0b0111_1111,
+            entry_windows: Vec::new(),
         }
     }
 }
@@ -340,6 +343,15 @@ impl SessionFilter {
     pub fn allows_entry(&self, mod_: u16, dow: u8) -> bool {
         if (self.allowed_days_mask & (1u8 << (dow.min(6)))) == 0 {
             return false;
+        }
+        if !self.entry_windows.is_empty() {
+            return self.entry_windows.iter().any(|&(s, e)| {
+                if s <= e {
+                    mod_ >= s && mod_ <= e
+                } else {
+                    mod_ >= s || mod_ <= e
+                }
+            });
         }
         if self.entry_start_min <= self.entry_end_min {
             mod_ >= self.entry_start_min && mod_ <= self.entry_end_min

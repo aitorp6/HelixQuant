@@ -386,3 +386,40 @@ def test_strict_yaml_validation_rejects_typos_and_bad_values(tmp_path: Path):
     ok_cfg = load_run_config(ROOT / "configs" / "mnq_15m_quick.yaml")
     meta = validate_run_config_environment(ok_cfg, check_csv=False, instruments_yaml=ROOT / "configs" / "instruments.yaml")
     assert meta["instrument"] == "MNQ"
+
+
+def test_entry_windows_pure_time_exit_and_outlier_frequency_filters():
+    from pydantic import ValidationError
+    from helixquant.config import GrammarModel, InSampleFiltersModel, InSampleModel, RunConfig
+
+    gm = GrammarModel(
+        entry_windows=["09:30-11:30", "14:00-15:30"],
+        max_bars_range=(4, 24),
+        allow_pure_time_exit=True,
+    )
+    assert gm.entry_windows == [(570, 690), (840, 930)]
+    assert gm.allow_pure_time_exit is True
+
+    rc = RunConfig(
+        data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"),
+        grammar=gm,
+        in_sample=InSampleModel(
+            filters=InSampleFiltersModel(
+                max_outlier_dependency_pct=40.0,
+                min_trades_per_year=30.0,
+                max_trades_per_year=500.0,
+            )
+        ),
+    )
+    rust_dict = rc.to_rust_evolution_dict(ROOT / "configs" / "instruments.yaml")
+    assert rust_dict["grammar"]["entry_windows"] == [(570, 690), (840, 930)]
+    assert rust_dict["grammar"]["allow_pure_time_exit"] is True
+    assert rust_dict["fitness"]["max_outlier_dependency_pct"] == 40.0
+    assert rust_dict["fitness"]["min_trades_per_year"] == 30.0
+    assert rust_dict["fitness"]["max_trades_per_year"] == 500.0
+
+    with pytest.raises(ValidationError):
+        GrammarModel(entry_windows=["09:30"])  # missing '-'
+
+    with pytest.raises(ValidationError):
+        InSampleFiltersModel(min_trades_per_year=200.0, max_trades_per_year=50.0)

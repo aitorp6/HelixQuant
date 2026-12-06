@@ -21,7 +21,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 ### Human-Readable Trading Session Hours (`HH:MM`)
 - [x] **Time String Support in YAML:** Accept `"HH:MM"` strings (e.g., `"09:30"`, `"15:45"`, `"16:00"`) for `entry_start`, `entry_end`, and `eod_flat` alongside existing integer minutes (`570`, `945`, `960`) for full backward compatibility.
 - [x] **Named Session Presets:** Built-in presets such as `RTH` (`09:30–16:00`), `ETH`, `NY_AM`, and `LONDON` (`FULL_DAY` also included; timezone metadata awareness remains optional future work).
-- [ ] **Multiple Intraday Windows:** Allow a list of active entry windows per day (e.g., `["09:30-11:30", "14:00-15:45"]`) to skip low-liquidity lunch chop.
+- [x] **Multiple Intraday Windows:** Allow a list of active entry windows per day (e.g., `["09:30-11:30", "14:00-15:45"]`) to skip low-liquidity lunch chop.
 
 ### Additional Optimizer & Fitness Metrics
 - [x] **Risk-Adjusted & Drawdown Metrics:**
@@ -36,7 +36,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - `monthly_win_rate` (% of profitable calendar months)
   - `directional_balance` (penalizes strategies in `LongShort` where profits come almost entirely from one side)
   - `payoff_ratio` (`avg_win / avg_loss`)
-- [ ] **Trade-Frequency & Outlier-Dependency Penalties:** Soft penalties or bounds for annualized trade frequency and outlier-trade dependency (e.g., PnL excluding top 3–5 trades).
+- [x] **Trade-Frequency & Outlier-Dependency Penalties:** Soft penalties or bounds for annualized trade frequency (`min_trades_per_year`, `max_trades_per_year`) and outlier-trade dependency (`net_profit_ex_top3`, `max_outlier_dependency_pct`).
 
 ### Graphical User Interface (Streamlit)
 - [ ] **Visual YAML Config Builder:** Interactive sidebar/forms to configure instruments, session hours (`HH:MM`), indicator subsets, island topologies, fitness weights, and fresh-blood parameters without manually editing YAML.
@@ -78,7 +78,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - `max_daily_loss` and `max_trades_per_day` intraday risk limits.
 - [ ] **Percentage / Basis-Points Commissions (`commission_bps`):** Support percentage/bps fee models alongside flat `commission_per_side` USD for accurate multi-year Spot Crypto and Equity/ETF simulations.
 - [ ] **Partial Exits / Scale-Out:** Close a fraction of contracts at target #1 (e.g., 1R) while letting the remainder trail.
-- [ ] **Full Time-Based Exit (`max_bars_in_trade`) Optimization & Export:** Extend existing `grammar.max_bars_range` with dedicated `mutate_risk` mutation (plus toggling `None` vs. bounded bars), optional pure time-exit mode (without mandatory SL/TP), **NinjaScript `.cs` exporter support**, and `sensitivity.rs` perturbation.
+- [x] **Full Time-Based Exit (`max_bars_in_trade`) Optimization & Export:** Extend existing `grammar.max_bars_range` with dedicated `mutate_risk` mutation (plus toggling `None` vs. bounded bars), optional pure time-exit mode (`allow_pure_time_exit` without mandatory SL/TP), **NinjaScript `.cs` exporter support**, and `sensitivity.rs` perturbation.
 - [ ] **Volatility-Scaled Slippage:** Model increased slippage during high-ATR bars or market open/close minutes.
 
 ---

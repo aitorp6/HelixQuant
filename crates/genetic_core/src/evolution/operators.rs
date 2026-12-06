@@ -284,7 +284,7 @@ fn mutate_risk<R: Rng + ?Sized>(
     grammar: &GrammarConfig,
 ) -> RiskParams {
     let mut out = risk.clone();
-    match rng.gen_range(0..5) {
+    match rng.gen_range(0..6) {
         0 => out.stop_loss = random_stop_loss(rng, grammar),
         1 => out.take_profit = random_take_profit(rng, grammar),
         2 => {
@@ -304,6 +304,18 @@ fn mutate_risk<R: Rng + ?Sized>(
                     StopSpec::Ticks(rng.gen_range((lo / 2).max(4)..=hi.max(4)))
                 } else {
                     StopSpec::None
+                };
+            }
+        }
+        4 => {
+            if let Some((lo, hi)) = grammar.max_bars_range {
+                let must_have = grammar.allow_pure_time_exit
+                    && matches!(out.stop_loss, StopSpec::None)
+                    && matches!(out.take_profit, StopSpec::None);
+                out.max_bars_in_trade = if must_have || rng.gen_bool(0.8) {
+                    Some(rng.gen_range(lo..=hi.max(lo)))
+                } else {
+                    None
                 };
             }
         }

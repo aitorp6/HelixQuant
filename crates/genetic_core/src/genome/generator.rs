@@ -40,6 +40,10 @@ pub struct GrammarConfig {
     #[serde(default)]
     pub max_bars_range: Option<(u32, u32)>,
     #[serde(default)]
+    pub allow_pure_time_exit: bool,
+    #[serde(default)]
+    pub entry_windows: Vec<(u16, u16)>,
+    #[serde(default)]
     pub enabled_indicators: Vec<String>,
 }
 
@@ -70,6 +74,8 @@ impl Default for GrammarConfig {
             allow_trailing: true,
             allow_breakeven: true,
             max_bars_range: None,
+            allow_pure_time_exit: false,
+            entry_windows: Vec::new(),
             enabled_indicators: Vec::new(),
         }
     }
@@ -254,6 +260,9 @@ pub fn random_expr<R: Rng + ?Sized>(
 }
 
 pub fn random_stop_loss<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig) -> StopSpec {
+    if grammar.allow_pure_time_exit && grammar.max_bars_range.is_some() && rng.gen_bool(0.15) {
+        return StopSpec::None;
+    }
     if grammar.allow_atr_stops && rng.gen_bool(0.4) {
         let period = [7u16, 10, 14, 21][rng.gen_range(0..4)];
         let mult = (rng.gen_range(10..=40) as f64) / 10.0;
@@ -265,6 +274,9 @@ pub fn random_stop_loss<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig) -
 }
 
 pub fn random_take_profit<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig) -> StopSpec {
+    if grammar.allow_pure_time_exit && grammar.max_bars_range.is_some() && rng.gen_bool(0.15) {
+        return StopSpec::None;
+    }
     let choice = rng.gen_range(0..10);
     if choice < 3 {
         let mult = (rng.gen_range(10..=40) as f64) / 10.0;
@@ -359,6 +371,7 @@ pub fn random_genome<R: Rng + ?Sized>(
             entry_end_min: grammar.entry_end_min,
             eod_flat_min: grammar.eod_flat_min,
             allowed_days_mask: grammar.allowed_days_mask,
+            entry_windows: grammar.entry_windows.clone(),
         },
     };
     crate::genome::simplify::simplify_genome(&mut genome);
