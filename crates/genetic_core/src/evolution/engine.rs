@@ -107,6 +107,8 @@ pub struct GenerationStats {
     pub fresh_blood_injected: usize,
     #[serde(default)]
     pub island_stats: Vec<crate::evolution::islands::IslandGenStats>,
+    #[serde(default)]
+    pub best_metrics: BacktestMetrics,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -611,6 +613,7 @@ impl EvolutionEngine {
                 pareto_front_size: pareto_size,
                 fresh_blood_injected: pending_fb,
                 island_stats: Vec::new(),
+                best_metrics: best.metrics.clone(),
             };
             pending_fb = 0;
             on_generation(&stats);

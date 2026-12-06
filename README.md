@@ -327,6 +327,7 @@ backtest:
 evolution:
   population_size: 80
   initial_population_multiplier: 1.0  # >1.0 oversamples Gen-0 and keeps top population_size
+  live_metrics: ["fitness", "sharpe", "trades"]  # Metrics shown in CLI progress bar per generation
   generations: 25
   crossover_prob: 0.75
   mutation_prob: 0.30

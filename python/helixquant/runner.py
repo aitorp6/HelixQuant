@@ -481,7 +481,7 @@ def run_experiment(
     if history:
         flat_rows = []
         for row in history:
-            flat = {k: v for k, v in row.items() if k != "island_stats"}
+            flat = {k: v for k, v in row.items() if k not in ("island_stats", "best_metrics")}
             for ist in row.get("island_stats") or []:
                 flat[f"island_{ist['name']}_fit"] = ist["best_fitness"]
             flat_rows.append(flat)

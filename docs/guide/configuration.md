@@ -118,6 +118,7 @@ evolution:
   stagnation_generations: 0
   stagnation_replace_ratio: 0.50
   initial_population_multiplier: 1.0
+  live_metrics: ["fitness", "sharpe", "trades"]
 
 islands:
   enabled: false
@@ -244,6 +245,7 @@ See [Metrics Reference](../reference/metrics.md), [Backtesting & Validation](val
 | `evolution.stagnation_generations` | `0` | Trigger a fresh-blood restart wave if best fitness fails to improve for `N` consecutive generations (`0` = disabled) |
 | `evolution.stagnation_replace_ratio` | `0.50` | Fraction of worst individuals replaced when stagnation triggers (elites always protected) |
 | `evolution.initial_population_multiplier` | `1.0` | Oversample Generation 0 by `M × population_size` (`>= 1.0`), then filter the top unique strategies down to `population_size` for Generation 1 onward |
+| `evolution.live_metrics` | `["fitness", "sharpe", "trades"]` | Ordered list of metrics displayed in the live CLI progress bar per generation (`fitness`, `avg_fitness`, `net_profit`, `sharpe`, `profit_factor`, `equity_r2`, `calmar`, `max_drawdown_pct`, `win_rate`, `trades`, `avg_nodes`, `fresh_blood`, etc.) |
 
 ---
 

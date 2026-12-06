@@ -1358,3 +1358,37 @@ def test_benchmarks_runner_end_to_end_and_lockbox(tmp_path: Path):
     unlocked_html = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Test (Holdout)" in unlocked_html
     assert unlocked_html.count("Benchmarks &amp; Anti-Overfitting") >= 3
+
+
+def test_live_metrics_formatting_and_history_best_metrics():
+    from helixquant.cli import _format_live_generation_description
+
+    sample_stats = {
+        "generation": 4,
+        "best_fitness": 1.2345,
+        "avg_fitness": 0.4567,
+        "best_sharpe": 2.15,
+        "best_net_profit": 4200.0,
+        "best_max_dd_pct": 6.4,
+        "best_trades": 48,
+        "avg_nodes": 7.25,
+        "fresh_blood_injected": 3,
+        "best_metrics": {
+            "sharpe": 2.15,
+            "net_profit": 4200.0,
+            "profit_factor": 1.85,
+            "equity_r2": 0.94,
+            "max_drawdown_pct": 6.4,
+            "total_trades": 48,
+        },
+    }
+
+    default_desc = _format_live_generation_description(sample_stats, 20, ["fitness", "sharpe", "trades"])
+    assert default_desc == "Gen 5/20 | Fit=1.234 | Sharpe=2.15 | Trades=48"
+
+    custom_desc = _format_live_generation_description(
+        sample_stats,
+        20,
+        ["fitness", "net_profit", "profit_factor", "equity_r2", "max_drawdown_pct", "avg_nodes", "fresh_blood", "trades"],
+    )
+    assert custom_desc == "Gen 5/20 | Fit=1.234 | Net=$4,200 | PF=1.85 | R2=0.94 | DD=6.4% | Nodes=7.2 | FB=3 | Trades=48"

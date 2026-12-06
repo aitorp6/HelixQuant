@@ -405,6 +405,82 @@ def _print_run_summary_banner(cfg: RunConfig, mode_label: str) -> None:
     console.print(Panel(grid, title=f"[bold]HelixQuant — {mode_label}[/bold]", border_style="cyan"))
 
 
+_LIVE_METRIC_LABELS: dict[str, str] = {
+    "fitness": "Fit",
+    "avg_fitness": "AvgFit",
+    "median_fitness": "MedFit",
+    "avg_nodes": "Nodes",
+    "pareto_front_size": "Pareto",
+    "fresh_blood": "FB",
+    "trades": "Trades",
+    "trade_count": "Trades",
+    "total_trades": "Trades",
+    "net_profit": "Net",
+    "sharpe": "Sharpe",
+    "sortino": "Sortino",
+    "calmar": "Calmar",
+    "profit_factor": "PF",
+    "sqn": "SQN",
+    "equity_r2": "R2",
+    "max_drawdown_pct": "DD",
+    "max_drawdown_usd": "DD$",
+    "win_rate": "WR",
+    "expectancy": "Exp",
+    "ulcer_index": "Ulcer",
+    "martin_ratio": "Martin",
+    "lake_ratio": "Lake",
+    "recovery_factor": "Rec",
+    "k_ratio": "K",
+    "omega_ratio": "Omega",
+    "tail_ratio": "Tail",
+    "max_dd_duration_days": "DDDays",
+    "monthly_win_rate": "MoWR",
+    "directional_balance": "DirBal",
+    "payoff_ratio": "Payoff",
+    "trades_per_year": "Tr/Yr",
+    "net_profit_ex_top3": "NetEx3",
+    "outlier_dependency_pct": "Outlier",
+}
+
+
+def _format_live_generation_description(
+    stats: dict, total_gens: int, live_metrics: list[str]
+) -> str:
+    gen = int(stats.get("generation", 0)) + 1
+    bm = stats.get("best_metrics") or {}
+    parts = [f"Gen {gen}/{total_gens}"]
+    for key in live_metrics:
+        label = _LIVE_METRIC_LABELS.get(key, key)
+        if key == "fitness":
+            parts.append(f"{label}={float(stats.get('best_fitness', 0.0)):.3f}")
+        elif key in ("avg_fitness", "median_fitness"):
+            parts.append(f"{label}={float(stats.get(key, 0.0)):.3f}")
+        elif key == "avg_nodes":
+            parts.append(f"{label}={float(stats.get('avg_nodes', 0.0)):.1f}")
+        elif key == "pareto_front_size":
+            parts.append(f"{label}={int(stats.get('pareto_front_size', 0))}")
+        elif key == "fresh_blood":
+            parts.append(f"{label}={int(stats.get('fresh_blood_injected', 0))}")
+        elif key in ("trades", "trade_count", "total_trades"):
+            val = bm.get("total_trades", stats.get("best_trades", 0))
+            parts.append(f"{label}={int(val)}")
+        elif key in ("net_profit", "net_profit_ex_top3", "max_drawdown_usd"):
+            fallback = stats.get("best_net_profit", 0.0) if key == "net_profit" else 0.0
+            parts.append(f"{label}=${float(bm.get(key, fallback)):,.0f}")
+        elif key in ("max_drawdown_pct", "win_rate", "monthly_win_rate", "outlier_dependency_pct"):
+            fallback = stats.get("best_max_dd_pct", 0.0) if key == "max_drawdown_pct" else 0.0
+            parts.append(f"{label}={float(bm.get(key, fallback)):.1f}%")
+        elif key == "max_dd_duration_days":
+            parts.append(f"{label}={int(bm.get(key, 0))}d")
+        elif key == "trades_per_year":
+            parts.append(f"{label}={float(bm.get(key, 0.0)):.0f}")
+        elif key == "sharpe":
+            parts.append(f"{label}={float(bm.get('sharpe', stats.get('best_sharpe', 0.0))):.2f}")
+        else:
+            parts.append(f"{label}={float(bm.get(key, 0.0)):.2f}")
+    return " | ".join(parts)
+
+
 @app.command()
 def run(
     config: Path = typer.Argument(..., help="Path to YAML configuration file"),
@@ -431,7 +507,9 @@ def run(
             progress.update(
                 task_id,
                 completed=stats["generation"] + 1,
-                description=f"Gen {stats['generation']+1}/{cfg.evolution.generations} | Fit={stats['best_fitness']:.3f} | Sharpe={stats['best_sharpe']:.2f} | Trades={stats['best_trades']}",
+                description=_format_live_generation_description(
+                    stats, cfg.evolution.generations, cfg.evolution.live_metrics
+                ),
             )
 
         def _on_retry(attempt: int, max_retries: int, found: int, target: int, new_seed: int) -> None:

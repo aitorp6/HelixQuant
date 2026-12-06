@@ -327,6 +327,44 @@ class BacktestModel(BaseModel):
         return self
 
 
+VALID_LIVE_METRICS = {
+    "fitness",
+    "avg_fitness",
+    "median_fitness",
+    "avg_nodes",
+    "pareto_front_size",
+    "fresh_blood",
+    "trades",
+    "trade_count",
+    "total_trades",
+    "net_profit",
+    "sharpe",
+    "sortino",
+    "calmar",
+    "profit_factor",
+    "sqn",
+    "equity_r2",
+    "max_drawdown_pct",
+    "max_drawdown_usd",
+    "win_rate",
+    "expectancy",
+    "ulcer_index",
+    "martin_ratio",
+    "lake_ratio",
+    "recovery_factor",
+    "k_ratio",
+    "omega_ratio",
+    "tail_ratio",
+    "max_dd_duration_days",
+    "monthly_win_rate",
+    "directional_balance",
+    "payoff_ratio",
+    "trades_per_year",
+    "net_profit_ex_top3",
+    "outlier_dependency_pct",
+}
+
+
 class EvolutionModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -343,6 +381,16 @@ class EvolutionModel(BaseModel):
     stagnation_generations: int = 0
     stagnation_replace_ratio: float = 0.50
     initial_population_multiplier: float = 1.0
+    live_metrics: list[str] = Field(default_factory=lambda: ["fitness", "sharpe", "trades"])
+
+    @field_validator("live_metrics", mode="before")
+    @classmethod
+    def _normalize_live_metrics(cls, v: Any) -> list[str]:
+        if v is None:
+            return ["fitness", "sharpe", "trades"]
+        if not isinstance(v, list):
+            raise ValueError("evolution.live_metrics must be a list of metric names")
+        return [str(item).strip().lower() for item in v if str(item).strip()]
 
     @field_validator("seed", mode="before")
     @classmethod
@@ -380,6 +428,11 @@ class EvolutionModel(BaseModel):
         if not math.isfinite(self.initial_population_multiplier) or self.initial_population_multiplier < 1.0:
             raise ValueError(
                 f"initial_population_multiplier must be >= 1.0, got {self.initial_population_multiplier}"
+            )
+        unknown_live = [m for m in self.live_metrics if m not in VALID_LIVE_METRICS]
+        if unknown_live:
+            raise ValueError(
+                f"Unknown evolution.live_metrics {unknown_live}. Valid: {sorted(VALID_LIVE_METRICS)}"
             )
         return self
 

@@ -331,6 +331,7 @@ where
             pareto_front_size: hof.len(),
             fresh_blood_injected: pending_fb,
             island_stats,
+            best_metrics: best_ev.metrics.clone(),
         };
         pending_fb = 0;
         on_generation(&stats);

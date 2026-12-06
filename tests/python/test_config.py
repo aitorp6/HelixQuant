@@ -423,3 +423,26 @@ def test_entry_windows_pure_time_exit_and_outlier_frequency_filters():
 
     with pytest.raises(ValidationError):
         InSampleFiltersModel(min_trades_per_year=200.0, max_trades_per_year=50.0)
+
+
+def test_evolution_live_metrics_validation():
+    from pydantic import ValidationError
+    from helixquant.config import EvolutionModel
+
+    ev_default = EvolutionModel()
+    assert ev_default.live_metrics == ["fitness", "sharpe", "trades"]
+
+    ev_custom = EvolutionModel(
+        live_metrics=[" Fitness ", "NET_PROFIT", "profit_factor", "equity_r2", "max_drawdown_pct", "trades"]
+    )
+    assert ev_custom.live_metrics == [
+        "fitness",
+        "net_profit",
+        "profit_factor",
+        "equity_r2",
+        "max_drawdown_pct",
+        "trades",
+    ]
+
+    with pytest.raises(ValidationError):
+        EvolutionModel(live_metrics=["fitness", "nonexistent_metric"])
