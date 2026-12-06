@@ -591,4 +591,58 @@ mod tests {
         let m_long = compute_metrics_with_timestamps(10_000.0, &accum_long, &[10_200.0], &[1_704_153_600]);
         assert_eq!(m_long.directional_balance, 0.0);
     }
+
+    #[test]
+    fn test_outlier_dependency_frequency_entry_windows_and_pure_time_exit() {
+        use super::metrics::{compute_metrics_with_timestamps, TradeStatsAccum};
+        use crate::evolution::operators::mutate_genome;
+        use crate::genome::generator::{random_genome, GrammarConfig};
+        use rand::SeedableRng;
+        use rand_chacha::ChaCha8Rng;
+
+        let mut accum = TradeStatsAccum::new();
+        for pnl in [500.0, 200.0, 150.0, 100.0, 50.0] {
+            accum.push(TradeSide::Long, pnl, 3);
+        }
+        // net = 1000, top3 = 500 + 200 + 150 = 850 -> ex_top3 = 150, outlier_dep = 85%
+        let eqs = vec![10_000.0; 252];
+        let ts = vec![1_704_153_600; 252];
+        let m = compute_metrics_with_timestamps(10_000.0, &accum, &eqs, &ts);
+        assert!((m.net_profit_ex_top3 - 150.0).abs() < 1e-9);
+        assert!((m.outlier_dependency_pct - 85.0).abs() < 1e-9);
+        assert!((m.trades_per_year - 5.0).abs() < 1e-9);
+
+        let sf = SessionFilter {
+            entry_start_min: 0,
+            entry_end_min: 1439,
+            eod_flat_min: None,
+            allowed_days_mask: 31,
+            entry_windows: vec![(570, 690), (840, 930)],
+        };
+        assert!(sf.allows_entry(600, 0));
+        assert!(!sf.allows_entry(750, 0));
+        assert!(sf.allows_entry(870, 4));
+        assert!(!sf.allows_entry(600, 5));
+
+        let reg = IndicatorRegistry::with_builtins();
+        let grammar = GrammarConfig {
+            max_bars_range: Some((4, 24)),
+            allow_pure_time_exit: true,
+            entry_windows: vec![(570, 690), (840, 930)],
+            ..Default::default()
+        };
+        let mut rng = ChaCha8Rng::seed_from_u64(42);
+        let g = random_genome(&mut rng, &reg, &grammar);
+        assert_eq!(g.session.entry_windows, vec![(570, 690), (840, 930)]);
+        assert!(g.risk.max_bars_in_trade.is_some());
+        let mut seen_mutated_bars = false;
+        let mut cur = g.clone();
+        for _ in 0..40 {
+            cur = mutate_genome(&cur, &mut rng, &reg, &grammar);
+            if cur.risk.max_bars_in_trade != g.risk.max_bars_in_trade {
+                seen_mutated_bars = true;
+            }
+        }
+        assert!(seen_mutated_bars);
+    }
 }

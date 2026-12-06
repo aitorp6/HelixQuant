@@ -340,6 +340,9 @@ mod tests {
             max_lake_ratio: Some(0.10),
             min_sqn: Some(1.8),
             min_directional_balance: Some(0.40),
+            max_outlier_dependency_pct: Some(50.0),
+            min_trades_per_year: Some(60.0),
+            max_trades_per_year: Some(300.0),
             ..Default::default()
         };
 
@@ -356,6 +359,9 @@ mod tests {
             BacktestMetrics { lake_ratio: 0.25, ..base_m.clone() },
             BacktestMetrics { sqn: 1.1, ..base_m.clone() },
             BacktestMetrics { directional_balance: 0.15, ..base_m.clone() },
+            BacktestMetrics { outlier_dependency_pct: 65.0, ..base_m.clone() },
+            BacktestMetrics { trades_per_year: 20.0, ..base_m.clone() },
+            BacktestMetrics { trades_per_year: 400.0, ..base_m.clone() },
         ];
 
         for bad in violations {
