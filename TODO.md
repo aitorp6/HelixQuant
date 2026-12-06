@@ -7,16 +7,15 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 ## High Priority (Requested)
 
 ### Indicators & Candlestick Patterns
-- [ ] **Additional Technical Indicators:**
-  - [x] **Implemented Batch (10 added, 42 total):** `Supertrend`, `Money Flow Index (MFI)`, `ZScoreClose`, `PPO`, `ATRPct`, `DIPlus` / `DIMinus`, `RelativeVolume`, `HighestPrev` / `LowestPrev` (with full Python & self-contained NinjaScript parity).
-  - [ ] Trend / Smoothing: `Ichimoku Cloud` (Tenkan, Kijun, Senkou A/B), `Hull Moving Average (HMA)`, `KAMA`, `Parabolic SAR`.
-  - [ ] Momentum / Volume / Volatility: `Williams %R`, `OBV`, `Chaikin Volatility`, `Squeeze Momentum` (Bollinger inside Keltner).
-  - [ ] Structural Levels: `Floor / Camarilla Pivot Points`, `Opening Range Breakout (ORB)` highs/lows, and `VWAP` standard deviation bands.
-- [ ] **Candlestick Pattern Primitives (Boolean / Signal Domain):**
+- [x] **Additional Technical Indicators (52 technical + 11 patterns = 63 total):**
+  - [x] **Implemented Batch 1 (10 added):** `Supertrend`, `Money Flow Index (MFI)`, `ZScoreClose`, `PPO`, `ATRPct`, `DIPlus` / `DIMinus`, `RelativeVolume`, `HighestPrev` / `LowestPrev` (with full Python & self-contained NinjaScript parity).
+  - [x] **Implemented Batch 2 (10 added):** `HMA`, `KAMA`, `ParabolicSAR`, `VWAPUpper` / `VWAPLower`, `WilliamsR`, `ChaikinVolatility`, `SqueezeMomentum`, `IchimokuTenkan`, `IchimokuKijun` (with full Python & self-contained NinjaScript parity).
+  - [ ] Remaining optional: `Ichimoku Senkou A/B`, `OBV`, `Floor / Camarilla Pivot Points`, `Opening Range Breakout (ORB)`.
+- [x] **Candlestick Pattern Primitives (`SeriesDomain::Pattern`, 11 patterns):**
   - `BullishEngulfing` / `BearishEngulfing`
-  - `PinBar` / `Hammer` / `ShootingStar` (configurable wick-to-body ratio)
-  - `Doji`, `InsideBar`, `OutsideBar`, `ThreeBarReversal`
-  - `SessionGapUp` / `SessionGapDown` (relative to prior session close)
+  - `Hammer` / `ShootingStar`
+  - `Doji`, `InsideBar`, `OutsideBar`, `BullishThreeBarReversal` / `BearishThreeBarReversal`
+  - `SessionGapUp` / `SessionGapDown` (relative to prior `day_index` close)
 
 ### Human-Readable Trading Session Hours (`HH:MM`)
 - [x] **Time String Support in YAML:** Accept `"HH:MM"` strings (e.g., `"09:30"`, `"15:45"`, `"16:00"`) for `entry_start`, `entry_end`, and `eod_flat` alongside existing integer minutes (`570`, `945`, `960`) for full backward compatibility.

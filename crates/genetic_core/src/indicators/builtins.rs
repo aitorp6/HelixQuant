@@ -52,6 +52,31 @@ pub fn register_all(registry: &mut IndicatorRegistry) {
     registry.register(Box::new(RelativeVolumeInd));
     registry.register(Box::new(HighestPrevInd));
     registry.register(Box::new(LowestPrevInd));
+
+    // Additional technical indicators
+    registry.register(Box::new(HmaInd));
+    registry.register(Box::new(KamaInd));
+    registry.register(Box::new(ParabolicSarInd));
+    registry.register(Box::new(VwapUpperInd));
+    registry.register(Box::new(VwapLowerInd));
+    registry.register(Box::new(WilliamsRInd));
+    registry.register(Box::new(ChaikinVolInd));
+    registry.register(Box::new(SqueezeMomentumInd));
+    registry.register(Box::new(IchimokuTenkanInd));
+    registry.register(Box::new(IchimokuKijunInd));
+
+    // Candlestick pattern primitives (SeriesDomain::Pattern, 1.0 or 0.0)
+    registry.register(Box::new(BullishEngulfingInd));
+    registry.register(Box::new(BearishEngulfingInd));
+    registry.register(Box::new(HammerInd));
+    registry.register(Box::new(ShootingStarInd));
+    registry.register(Box::new(DojiInd));
+    registry.register(Box::new(InsideBarInd));
+    registry.register(Box::new(OutsideBarInd));
+    registry.register(Box::new(BullishThreeBarReversalInd));
+    registry.register(Box::new(BearishThreeBarReversalInd));
+    registry.register(Box::new(SessionGapUpInd));
+    registry.register(Box::new(SessionGapDownInd));
 }
 
 // --- Math helpers shared across indicators ---
@@ -1347,6 +1372,488 @@ impl IndicatorPlugin for LowestPrevInd {
     }
 }
 
+// --- Additional Technical Indicators (Batch 2) ---
+
+pub struct HmaInd;
+impl IndicatorPlugin for HmaInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "HMA".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![9.0], vec![20.0], vec![50.0]],
+            min_warmup_hint: 60,
+            param_specs: vec![period_spec(4.0, 200.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = (params[0].round() as usize).max(2);
+        let half = (p / 2).max(1);
+        let sqrt_p = ((p as f64).sqrt().floor() as usize).max(1);
+        let wma_half = compute_wma(&data.close, half);
+        let wma_full = compute_wma(&data.close, p);
+        let diff: Vec<f64> = wma_half
+            .iter()
+            .zip(wma_full.iter())
+            .map(|(&h, &f)| if h.is_nan() || f.is_nan() { f64::NAN } else { 2.0 * h - f })
+            .collect();
+        compute_wma(&diff, sqrt_p)
+    }
+}
+
+pub struct KamaInd;
+impl IndicatorPlugin for KamaInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "KAMA".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![10.0], vec![20.0]],
+            min_warmup_hint: 40,
+            param_specs: vec![period_spec(2.0, 100.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = (params[0].round() as usize).max(1);
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if n <= p {
+            return out;
+        }
+        let fast_sc = 2.0 / 3.0;
+        let slow_sc = 2.0 / 31.0;
+        let mut prev = data.close[p - 1];
+        out[p - 1] = prev;
+        for i in p..n {
+            let change = (data.close[i] - data.close[i - p]).abs();
+            let mut vol = 0.0;
+            for j in (i + 1 - p)..=i {
+                vol += (data.close[j] - data.close[j - 1]).abs();
+            }
+            let er = if vol > 1e-12 { change / vol } else { 0.0 };
+            let sc = (er * (fast_sc - slow_sc) + slow_sc).powi(2);
+            prev = prev + sc * (data.close[i] - prev);
+            out[i] = prev;
+        }
+        out
+    }
+}
+
+pub struct ParabolicSarInd;
+impl IndicatorPlugin for ParabolicSarInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ParabolicSAR".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["step".into(), "max_af".into()],
+            default_param_sets: vec![vec![0.02, 0.20]],
+            min_warmup_hint: 10,
+            param_specs: vec![
+                ParamSpec { name: "step".into(), min: 0.01, max: 0.05, is_int: false },
+                ParamSpec { name: "max_af".into(), min: 0.10, max: 0.40, is_int: false },
+            ],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let step = params[0].max(0.005);
+        let max_af = params[1].max(step);
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if n < 2 {
+            return out;
+        }
+        let mut is_long = data.close[1] >= data.close[0];
+        let mut sar = if is_long { data.low[0] } else { data.high[0] };
+        let mut ep = if is_long { data.high[1] } else { data.low[1] };
+        let mut af = step;
+        out[1] = sar;
+        for i in 2..n {
+            let prev_sar = sar;
+            sar = prev_sar + af * (ep - prev_sar);
+            if is_long {
+                sar = sar.min(data.low[i - 1]).min(data.low[i - 2]);
+                if data.low[i] < sar {
+                    is_long = false;
+                    sar = ep;
+                    ep = data.low[i];
+                    af = step;
+                } else if data.high[i] > ep {
+                    ep = data.high[i];
+                    af = (af + step).min(max_af);
+                }
+            } else {
+                sar = sar.max(data.high[i - 1]).max(data.high[i - 2]);
+                if data.high[i] > sar {
+                    is_long = true;
+                    sar = ep;
+                    ep = data.high[i];
+                    af = step;
+                } else if data.low[i] < ep {
+                    ep = data.low[i];
+                    af = (af + step).min(max_af);
+                }
+            }
+            out[i] = sar;
+        }
+        out
+    }
+}
+
+fn compute_vwap_band(data: &MarketData, mult: f64, upper: bool) -> Vec<f64> {
+    let n = data.len();
+    let mut out = vec![f64::NAN; n];
+    let mut cum_pv = 0.0;
+    let mut cum_pv2 = 0.0;
+    let mut cum_v = 0.0;
+    let mut prev_day = u32::MAX;
+    for i in 0..n {
+        if data.day_index[i] != prev_day {
+            cum_pv = 0.0;
+            cum_pv2 = 0.0;
+            cum_v = 0.0;
+            prev_day = data.day_index[i];
+        }
+        let tp = (data.high[i] + data.low[i] + data.close[i]) / 3.0;
+        let v = data.volume[i].max(0.0);
+        cum_pv += tp * v;
+        cum_pv2 += tp * tp * v;
+        cum_v += v;
+        if cum_v > 0.0 {
+            let vwap = cum_pv / cum_v;
+            let var = (cum_pv2 / cum_v - vwap * vwap).max(0.0);
+            let sd = var.sqrt();
+            out[i] = if upper { vwap + mult * sd } else { vwap - mult * sd };
+        } else {
+            out[i] = tp;
+        }
+    }
+    out
+}
+
+pub struct VwapUpperInd;
+impl IndicatorPlugin for VwapUpperInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "VWAPUpper".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["mult".into()],
+            default_param_sets: vec![vec![1.0], vec![2.0]],
+            min_warmup_hint: 1,
+            param_specs: vec![ParamSpec { name: "mult".into(), min: 0.5, max: 3.5, is_int: false }],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_vwap_band(data, params[0], true)
+    }
+}
+
+pub struct VwapLowerInd;
+impl IndicatorPlugin for VwapLowerInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "VWAPLower".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["mult".into()],
+            default_param_sets: vec![vec![1.0], vec![2.0]],
+            min_warmup_hint: 1,
+            param_specs: vec![ParamSpec { name: "mult".into(), min: 0.5, max: 3.5, is_int: false }],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_vwap_band(data, params[0], false)
+    }
+}
+
+pub struct WilliamsRInd;
+impl IndicatorPlugin for WilliamsRInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "WilliamsR".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![14.0], vec![21.0]],
+            min_warmup_hint: 30,
+            param_specs: vec![period_spec(5.0, 50.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = (params[0].round() as usize).max(1);
+        let n = data.len();
+        let mut out = vec![f64::NAN; n];
+        if n < p {
+            return out;
+        }
+        for i in (p - 1)..n {
+            let mut hh = f64::NEG_INFINITY;
+            let mut ll = f64::INFINITY;
+            for j in (i + 1 - p)..=i {
+                if data.high[j] > hh { hh = data.high[j]; }
+                if data.low[j] < ll { ll = data.low[j]; }
+            }
+            let span = hh - ll;
+            out[i] = if span > 1e-12 {
+                -100.0 * (hh - data.close[i]) / span
+            } else {
+                -50.0
+            };
+        }
+        out
+    }
+}
+
+pub struct ChaikinVolInd;
+impl IndicatorPlugin for ChaikinVolInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "ChaikinVolatility".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["ema_period".into(), "roc_period".into()],
+            default_param_sets: vec![vec![10.0, 10.0]],
+            min_warmup_hint: 30,
+            param_specs: vec![period_spec(5.0, 30.0), period_spec(5.0, 30.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let ep = (params[0].round() as usize).max(1);
+        let rp = (params[1].round() as usize).max(1);
+        let n = data.len();
+        let hl: Vec<f64> = (0..n).map(|i| data.high[i] - data.low[i]).collect();
+        let ema = compute_ema(&hl, ep);
+        let mut out = vec![f64::NAN; n];
+        for i in rp..n {
+            if !ema[i].is_nan() && !ema[i - rp].is_nan() && ema[i - rp].abs() > 1e-12 {
+                out[i] = 100.0 * (ema[i] - ema[i - rp]) / ema[i - rp];
+            }
+        }
+        out
+    }
+}
+
+pub struct SqueezeMomentumInd;
+impl IndicatorPlugin for SqueezeMomentumInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "SqueezeMomentum".to_string(),
+            domain: SeriesDomain::OscillatorCentered,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![20.0]],
+            min_warmup_hint: 45,
+            param_specs: vec![period_spec(10.0, 50.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        let p = (params[0].round() as usize).max(2);
+        let n = data.len();
+        let sma = compute_sma(&data.close, p);
+        let mut delta = vec![f64::NAN; n];
+        for i in (p - 1)..n {
+            if sma[i].is_nan() { continue; }
+            let mut hh = f64::NEG_INFINITY;
+            let mut ll = f64::INFINITY;
+            for j in (i + 1 - p)..=i {
+                if data.high[j] > hh { hh = data.high[j]; }
+                if data.low[j] < ll { ll = data.low[j]; }
+            }
+            let mid = 0.5 * (0.5 * (hh + ll) + sma[i]);
+            delta[i] = data.close[i] - mid;
+        }
+        let mut out = vec![f64::NAN; n];
+        let pf = p as f64;
+        let sum_x = pf * (pf - 1.0) * 0.5;
+        let sum_x2 = pf * (pf - 1.0) * (2.0 * pf - 1.0) / 6.0;
+        let denom = pf * sum_x2 - sum_x * sum_x;
+        if denom.abs() < 1e-12 {
+            return out;
+        }
+        for i in (p - 1)..n {
+            let mut sum_y = 0.0;
+            let mut sum_xy = 0.0;
+            let mut valid = true;
+            for k in 0..p {
+                let y = delta[i + 1 - p + k];
+                if y.is_nan() {
+                    valid = false;
+                    break;
+                }
+                sum_y += y;
+                sum_xy += (k as f64) * y;
+            }
+            if valid {
+                let slope = (pf * sum_xy - sum_x * sum_y) / denom;
+                let intercept = (sum_y - slope * sum_x) / pf;
+                out[i] = intercept + slope * (pf - 1.0);
+            }
+        }
+        out
+    }
+}
+
+fn compute_midpoint(high: &[f64], low: &[f64], period: usize) -> Vec<f64> {
+    let n = high.len();
+    let mut out = vec![f64::NAN; n];
+    if period == 0 || n < period {
+        return out;
+    }
+    for i in (period - 1)..n {
+        let mut hh = f64::NEG_INFINITY;
+        let mut ll = f64::INFINITY;
+        for j in (i + 1 - period)..=i {
+            if high[j] > hh { hh = high[j]; }
+            if low[j] < ll { ll = low[j]; }
+        }
+        out[i] = 0.5 * (hh + ll);
+    }
+    out
+}
+
+pub struct IchimokuTenkanInd;
+impl IndicatorPlugin for IchimokuTenkanInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "IchimokuTenkan".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![9.0]],
+            min_warmup_hint: 20,
+            param_specs: vec![period_spec(5.0, 30.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_midpoint(&data.high, &data.low, (params[0].round() as usize).max(1))
+    }
+}
+
+pub struct IchimokuKijunInd;
+impl IndicatorPlugin for IchimokuKijunInd {
+    fn metadata(&self) -> IndicatorMetadata {
+        IndicatorMetadata {
+            name: "IchimokuKijun".to_string(),
+            domain: SeriesDomain::Price,
+            param_names: vec!["period".into()],
+            default_param_sets: vec![vec![26.0]],
+            min_warmup_hint: 50,
+            param_specs: vec![period_spec(15.0, 80.0)],
+        }
+    }
+    fn compute(&self, data: &MarketData, params: &[f64]) -> Vec<f64> {
+        compute_midpoint(&data.high, &data.low, (params[0].round() as usize).max(1))
+    }
+}
+
+// --- Candlestick Pattern Primitives (SeriesDomain::Pattern, 1.0 or 0.0) ---
+
+macro_rules! simple_pattern_ind {
+    ($struct_name:ident, $name:literal, $warmup:expr, $compute_fn:expr) => {
+        pub struct $struct_name;
+        impl IndicatorPlugin for $struct_name {
+            fn metadata(&self) -> IndicatorMetadata {
+                IndicatorMetadata {
+                    name: $name.to_string(),
+                    domain: SeriesDomain::Pattern,
+                    param_names: vec![],
+                    default_param_sets: vec![],
+                    min_warmup_hint: $warmup,
+                    param_specs: vec![],
+                }
+            }
+            fn compute(&self, data: &MarketData, _params: &[f64]) -> Vec<f64> {
+                let n = data.len();
+                let mut out = vec![0.0; n];
+                let f: fn(&MarketData, usize) -> bool = $compute_fn;
+                for i in 0..n {
+                    if f(data, i) {
+                        out[i] = 1.0;
+                    }
+                }
+                out
+            }
+        }
+    };
+}
+
+simple_pattern_ind!(BullishEngulfingInd, "BullishEngulfing", 2, |d, i| {
+    if i < 1 { return false; }
+    let prev_bear = d.close[i - 1] < d.open[i - 1];
+    let cur_bull = d.close[i] > d.open[i];
+    prev_bear
+        && cur_bull
+        && d.open[i] <= d.close[i - 1]
+        && d.close[i] >= d.open[i - 1]
+        && (d.close[i] - d.open[i]) > (d.open[i - 1] - d.close[i - 1])
+});
+
+simple_pattern_ind!(BearishEngulfingInd, "BearishEngulfing", 2, |d, i| {
+    if i < 1 { return false; }
+    let prev_bull = d.close[i - 1] > d.open[i - 1];
+    let cur_bear = d.close[i] < d.open[i];
+    prev_bull
+        && cur_bear
+        && d.open[i] >= d.close[i - 1]
+        && d.close[i] <= d.open[i - 1]
+        && (d.open[i] - d.close[i]) > (d.close[i - 1] - d.open[i - 1])
+});
+
+simple_pattern_ind!(HammerInd, "Hammer", 1, |d, i| {
+    let range = d.high[i] - d.low[i];
+    if range <= 1e-12 { return false; }
+    let body_hi = d.open[i].max(d.close[i]);
+    let body_lo = d.open[i].min(d.close[i]);
+    let body = body_hi - body_lo;
+    let lower_wick = body_lo - d.low[i];
+    let upper_wick = d.high[i] - body_hi;
+    lower_wick >= 2.0 * body.max(range * 0.05)
+        && upper_wick <= 0.15 * range
+        && (body_hi - d.low[i]) >= 0.65 * range
+});
+
+simple_pattern_ind!(ShootingStarInd, "ShootingStar", 1, |d, i| {
+    let range = d.high[i] - d.low[i];
+    if range <= 1e-12 { return false; }
+    let body_hi = d.open[i].max(d.close[i]);
+    let body_lo = d.open[i].min(d.close[i]);
+    let body = body_hi - body_lo;
+    let lower_wick = body_lo - d.low[i];
+    let upper_wick = d.high[i] - body_hi;
+    upper_wick >= 2.0 * body.max(range * 0.05)
+        && lower_wick <= 0.15 * range
+        && (d.high[i] - body_lo) >= 0.65 * range
+});
+
+simple_pattern_ind!(DojiInd, "Doji", 1, |d, i| {
+    let range = d.high[i] - d.low[i];
+    range > 1e-12 && (d.close[i] - d.open[i]).abs() <= 0.10 * range
+});
+
+simple_pattern_ind!(InsideBarInd, "InsideBar", 2, |d, i| {
+    i >= 1 && d.high[i] <= d.high[i - 1] && d.low[i] >= d.low[i - 1]
+});
+
+simple_pattern_ind!(OutsideBarInd, "OutsideBar", 2, |d, i| {
+    i >= 1 && d.high[i] > d.high[i - 1] && d.low[i] < d.low[i - 1]
+});
+
+simple_pattern_ind!(BullishThreeBarReversalInd, "BullishThreeBarReversal", 3, |d, i| {
+    i >= 2
+        && d.low[i - 1] < d.low[i - 2]
+        && d.low[i - 1] < d.low[i]
+        && d.close[i] > d.high[i - 1]
+});
+
+simple_pattern_ind!(BearishThreeBarReversalInd, "BearishThreeBarReversal", 3, |d, i| {
+    i >= 2
+        && d.high[i - 1] > d.high[i - 2]
+        && d.high[i - 1] > d.high[i]
+        && d.close[i] < d.low[i - 1]
+});
+
+simple_pattern_ind!(SessionGapUpInd, "SessionGapUp", 2, |d, i| {
+    i >= 1 && d.day_index[i] != d.day_index[i - 1] && d.open[i] > d.close[i - 1]
+});
+
+simple_pattern_ind!(SessionGapDownInd, "SessionGapDown", 2, |d, i| {
+    i >= 1 && d.day_index[i] != d.day_index[i - 1] && d.open[i] < d.close[i - 1]
+});
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1530,6 +2037,87 @@ mod tests {
         assert!(hp[3].is_nan() && lp[3].is_nan());
         assert!((hp[4] - exp_dh3).abs() < 1e-12);
         assert!((lp[4] - exp_dl3).abs() < 1e-12);
+
+        // HMA(9), KAMA(5), ParabolicSAR(0.02, 0.20), VWAPUpper/Lower(1.0),
+        // WilliamsR(5), ChaikinVolatility(3, 3), SqueezeMomentum(5), IchimokuTenkan/Kijun(5, 10)
+        let hma = reg.get("HMA").unwrap().compute(&md, &[9.0]);
+        assert!(hma[19].is_finite());
+
+        let kama = reg.get("KAMA").unwrap().compute(&md, &[5.0]);
+        assert!(kama[3].is_nan() && kama[4].is_finite() && kama[19].is_finite());
+
+        let psar = reg.get("ParabolicSAR").unwrap().compute(&md, &[0.02, 0.20]);
+        assert!(psar[0].is_nan() && psar[1].is_finite() && psar[19].is_finite());
+
+        let vwap = reg.get("VWAP").unwrap().compute(&md, &[]);
+        let vwap_u = reg.get("VWAPUpper").unwrap().compute(&md, &[1.5]);
+        let vwap_l = reg.get("VWAPLower").unwrap().compute(&md, &[1.5]);
+        assert!(vwap_u[10] >= vwap[10] && vwap_l[10] <= vwap[10]);
+
+        let wr = reg.get("WilliamsR").unwrap().compute(&md, &[5.0]);
+        assert!(wr[3].is_nan() && wr[4] >= -100.0 && wr[4] <= 0.0);
+
+        let cv = reg.get("ChaikinVolatility").unwrap().compute(&md, &[3.0, 3.0]);
+        assert!(cv[5].is_finite());
+
+        let sqz = reg.get("SqueezeMomentum").unwrap().compute(&md, &[5.0]);
+        assert!(sqz[8].is_finite());
+
+        let tenkan = reg.get("IchimokuTenkan").unwrap().compute(&md, &[5.0]);
+        let kijun = reg.get("IchimokuKijun").unwrap().compute(&md, &[10.0]);
+        assert!((tenkan[4] - 0.5 * (md.high[0..5].iter().copied().fold(f64::NEG_INFINITY, f64::max)
+            + md.low[0..5].iter().copied().fold(f64::INFINITY, f64::min))).abs() < 1e-12);
+        assert!(kijun[9].is_finite());
+    }
+
+    #[test]
+    fn test_candlestick_patterns_reference() {
+        // Craft explicit bars (day_index, open, high, low, close)
+        let raw_bars = [
+            // 0: bearish bar
+            (0u32, 102.0, 103.0, 99.0, 100.0),
+            // 1: BullishEngulfing (open=99.5 <= 100, close=103 >= 102)
+            (0u32, 99.5, 103.5, 99.0, 103.0),
+            // 2: BearishEngulfing (open=103.5 >= 103, close=99 <= 99.5)
+            (0u32, 103.5, 104.0, 98.5, 99.0),
+            // 3: Hammer (range=10, low=90, body=[98, 99], high=100 -> lower_wick=8 >= 2*1, upper_wick=1 <= 1.5)
+            (0u32, 98.0, 100.0, 90.0, 99.0),
+            // 4: ShootingStar (range=10, low=90, body=[91, 92], high=100 -> upper_wick=8 >= 2*1, lower_wick=1 <= 1.5)
+            (0u32, 91.0, 100.0, 90.0, 92.0),
+            // 5: Doji (open=95.0, close=95.2, high=100, low=90 -> body=0.2 <= 1.0)
+            (0u32, 95.0, 100.0, 90.0, 95.2),
+            // 6: InsideBar (high=99 <= 100, low=91 >= 90)
+            (0u32, 94.0, 99.0, 91.0, 96.0),
+            // 7: OutsideBar (high=102 > 99, low=88 < 91) + new day SessionGapDown (open=92 < 96)
+            (1u32, 92.0, 102.0, 88.0, 90.0),
+            // 8: lower low for BullishThreeBarReversal (low=85 < 88)
+            (1u32, 89.0, 91.0, 85.0, 87.0),
+            // 9: closes above bar 8's high (91) with low 86 > 85 -> BullishThreeBarReversal
+            (1u32, 87.0, 93.0, 86.0, 92.5),
+            // 10: new day SessionGapUp (open=95 > 92.5), high=98 > 93
+            (2u32, 95.0, 98.0, 94.0, 96.0),
+            // 11: BearishThreeBarReversal (bar 10 high=98 > 93 and > 96, close=93 < bar 10 low=94)
+            (2u32, 95.5, 96.0, 92.0, 93.0),
+        ];
+        let bars = raw_bars
+            .iter()
+            .enumerate()
+            .map(|(i, &(di, o, h, l, c))| (i as i64 * 900, di, (i * 15) as u16, 1, o, h, l, c, 100.0))
+            .collect();
+        let md = MarketData::from_bars("TEST", 15, bars).unwrap();
+        let reg = IndicatorRegistry::with_builtins();
+
+        assert_eq!(reg.get("BullishEngulfing").unwrap().compute(&md, &[])[1], 1.0);
+        assert_eq!(reg.get("BearishEngulfing").unwrap().compute(&md, &[])[2], 1.0);
+        assert_eq!(reg.get("Hammer").unwrap().compute(&md, &[])[3], 1.0);
+        assert_eq!(reg.get("ShootingStar").unwrap().compute(&md, &[])[4], 1.0);
+        assert_eq!(reg.get("Doji").unwrap().compute(&md, &[])[5], 1.0);
+        assert_eq!(reg.get("InsideBar").unwrap().compute(&md, &[])[6], 1.0);
+        assert_eq!(reg.get("OutsideBar").unwrap().compute(&md, &[])[7], 1.0);
+        assert_eq!(reg.get("SessionGapDown").unwrap().compute(&md, &[])[7], 1.0);
+        assert_eq!(reg.get("BullishThreeBarReversal").unwrap().compute(&md, &[])[9], 1.0);
+        assert_eq!(reg.get("SessionGapUp").unwrap().compute(&md, &[])[10], 1.0);
+        assert_eq!(reg.get("BearishThreeBarReversal").unwrap().compute(&md, &[])[11], 1.0);
     }
 
     #[test]
@@ -1559,7 +2147,7 @@ mod tests {
 
         let reg = IndicatorRegistry::with_builtins();
         let metas = reg.list_metadata();
-        assert_eq!(metas.len(), 42);
+        assert_eq!(metas.len(), 63);
 
         for meta in &metas {
             let params: Vec<f64> = meta

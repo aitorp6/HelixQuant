@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -322,6 +323,99 @@ def _build_indicator_helpers_and_updates(
             p = int(round(params[0]))
             helpers_needed.add("PREV_EXT")
             update_lines.append(f"            {vname}[0] = HqLowestPrev(hqLow, {p});")
+        elif ind == "HMA":
+            p = max(2, int(round(params[0])))
+            half = max(1, p // 2)
+            sqrt_p = max(1, int(math.floor(math.sqrt(p))))
+            helpers_needed.add("WMA")
+            fields.append(f"        private readonly List<double> st_{vname}_diff = new List<double>();")
+            update_lines.extend([
+                f"            double _wh_{vname} = HqWma(hqClose, {half});",
+                f"            double _wf_{vname} = HqWma(hqClose, {p});",
+                f"            st_{vname}_diff.Add((!double.IsNaN(_wh_{vname}) && !double.IsNaN(_wf_{vname})) ? 2.0 * _wh_{vname} - _wf_{vname} : double.NaN);",
+                f"            {vname}[0] = HqWma(st_{vname}_diff, {sqrt_p});",
+            ])
+        elif ind == "KAMA":
+            p = max(1, int(round(params[0])))
+            helpers_needed.add("KAMA")
+            fields.append(f"        private double st_{vname}_prev = double.NaN;")
+            update_lines.append(f"            {vname}[0] = HqKamaStep(hqClose, {p}, ref st_{vname}_prev);")
+        elif ind == "ParabolicSAR":
+            step = max(0.005, float(params[0]))
+            max_af = max(step, float(params[1]))
+            helpers_needed.add("PSAR")
+            fields.append(f"        private HqPsarState st_{vname} = new HqPsarState();")
+            update_lines.append(f"            {vname}[0] = HqPsarStep(hqHigh, hqLow, hqClose, {step:g}, {max_af:g}, st_{vname});")
+        elif ind in ("VWAPUpper", "VWAPLower"):
+            mult = float(params[0])
+            sign = "+" if ind == "VWAPUpper" else "-"
+            fields.extend([
+                f"        private DateTime st_{vname}_day = DateTime.MinValue;",
+                f"        private double st_{vname}_cumPv = 0.0, st_{vname}_cumPv2 = 0.0, st_{vname}_cumVol = 0.0;",
+            ])
+            update_lines.extend([
+                f"            if (Time[0].Date != st_{vname}_day) {{ st_{vname}_cumPv = 0.0; st_{vname}_cumPv2 = 0.0; st_{vname}_cumVol = 0.0; st_{vname}_day = Time[0].Date; }}",
+                f"            double _tp_{vname} = (High[0] + Low[0] + Close[0]) / 3.0;",
+                f"            double _v_{vname} = Math.Max(0.0, Volume[0]);",
+                f"            st_{vname}_cumPv += _tp_{vname} * _v_{vname}; st_{vname}_cumPv2 += _tp_{vname} * _tp_{vname} * _v_{vname}; st_{vname}_cumVol += _v_{vname};",
+                f"            if (st_{vname}_cumVol > 0.0) {{ double _vw = st_{vname}_cumPv / st_{vname}_cumVol; double _sd = Math.Sqrt(Math.Max(0.0, st_{vname}_cumPv2 / st_{vname}_cumVol - _vw * _vw)); {vname}[0] = _vw {sign} {mult:g} * _sd; }} else {vname}[0] = _tp_{vname};",
+            ])
+        elif ind == "WilliamsR":
+            p = max(1, int(round(params[0])))
+            helpers_needed.add("WILLR")
+            update_lines.append(f"            {vname}[0] = HqWilliamsR(hqHigh, hqLow, hqClose, {p});")
+        elif ind == "ChaikinVolatility":
+            ep, rp = max(1, int(round(params[0]))), max(1, int(round(params[1])))
+            helpers_needed.add("EMA")
+            fields.extend([
+                f"        private readonly List<double> st_{vname}_hl = new List<double>();",
+                f"        private readonly List<double> st_{vname}_ema = new List<double>();",
+                f"        private double st_{vname}_prev = 0.0; private bool st_{vname}_seeded = false;",
+            ])
+            update_lines.extend([
+                f"            st_{vname}_hl.Add(High[0] - Low[0]);",
+                f"            double _e_{vname} = HqEmaStep(st_{vname}_hl, {ep}, ref st_{vname}_prev, ref st_{vname}_seeded);",
+                f"            st_{vname}_ema.Add(_e_{vname});",
+                f"            int _cn_{vname} = st_{vname}_ema.Count;",
+                f"            {vname}[0] = (_cn_{vname} > {rp} && !double.IsNaN(_e_{vname}) && !double.IsNaN(st_{vname}_ema[_cn_{vname} - 1 - {rp}]) && Math.Abs(st_{vname}_ema[_cn_{vname} - 1 - {rp}]) > 1e-12) ? 100.0 * (_e_{vname} - st_{vname}_ema[_cn_{vname} - 1 - {rp}]) / st_{vname}_ema[_cn_{vname} - 1 - {rp}] : double.NaN;",
+            ])
+        elif ind == "SqueezeMomentum":
+            p = max(2, int(round(params[0])))
+            helpers_needed.update({"SMA", "SQUEEZE"})
+            fields.append(f"        private readonly List<double> st_{vname}_delta = new List<double>();")
+            update_lines.append(f"            {vname}[0] = HqSqueezeMomStep(hqHigh, hqLow, hqClose, {p}, st_{vname}_delta);")
+        elif ind in ("IchimokuTenkan", "IchimokuKijun"):
+            p = max(1, int(round(params[0])))
+            helpers_needed.add("MIDPOINT")
+            update_lines.append(f"            {vname}[0] = HqMidpoint(hqHigh, hqLow, {p});")
+        elif ind == "BullishEngulfing":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 1 && Close[1] < Open[1] && Close[0] > Open[0] && Open[0] <= Close[1] && Close[0] >= Open[1] && (Close[0] - Open[0]) > (Open[1] - Close[1])) ? 1.0 : 0.0;")
+        elif ind == "BearishEngulfing":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 1 && Close[1] > Open[1] && Close[0] < Open[0] && Open[0] >= Close[1] && Close[0] <= Open[1] && (Open[0] - Close[0]) > (Close[1] - Open[1])) ? 1.0 : 0.0;")
+        elif ind == "Hammer":
+            update_lines.extend([
+                f"            double _r_{vname} = High[0] - Low[0], _bhi_{vname} = Math.Max(Open[0], Close[0]), _blo_{vname} = Math.Min(Open[0], Close[0]), _b_{vname} = _bhi_{vname} - _blo_{vname};",
+                f"            {vname}[0] = (_r_{vname} > 1e-12 && (_blo_{vname} - Low[0]) >= 2.0 * Math.Max(_b_{vname}, _r_{vname} * 0.05) && (High[0] - _bhi_{vname}) <= 0.15 * _r_{vname} && (_bhi_{vname} - Low[0]) >= 0.65 * _r_{vname}) ? 1.0 : 0.0;",
+            ])
+        elif ind == "ShootingStar":
+            update_lines.extend([
+                f"            double _r_{vname} = High[0] - Low[0], _bhi_{vname} = Math.Max(Open[0], Close[0]), _blo_{vname} = Math.Min(Open[0], Close[0]), _b_{vname} = _bhi_{vname} - _blo_{vname};",
+                f"            {vname}[0] = (_r_{vname} > 1e-12 && (High[0] - _bhi_{vname}) >= 2.0 * Math.Max(_b_{vname}, _r_{vname} * 0.05) && (_blo_{vname} - Low[0]) <= 0.15 * _r_{vname} && (High[0] - _blo_{vname}) >= 0.65 * _r_{vname}) ? 1.0 : 0.0;",
+            ])
+        elif ind == "Doji":
+            update_lines.append(f"            {vname}[0] = ((High[0] - Low[0]) > 1e-12 && Math.Abs(Close[0] - Open[0]) <= 0.10 * (High[0] - Low[0])) ? 1.0 : 0.0;")
+        elif ind == "InsideBar":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 1 && High[0] <= High[1] && Low[0] >= Low[1]) ? 1.0 : 0.0;")
+        elif ind == "OutsideBar":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 1 && High[0] > High[1] && Low[0] < Low[1]) ? 1.0 : 0.0;")
+        elif ind == "BullishThreeBarReversal":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 2 && Low[1] < Low[2] && Low[1] < Low[0] && Close[0] > High[1]) ? 1.0 : 0.0;")
+        elif ind == "BearishThreeBarReversal":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 2 && High[1] > High[2] && High[1] > High[0] && Close[0] < Low[1]) ? 1.0 : 0.0;")
+        elif ind == "SessionGapUp":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 1 && Time[0].Date != Time[1].Date && Open[0] > Close[1]) ? 1.0 : 0.0;")
+        elif ind == "SessionGapDown":
+            update_lines.append(f"            {vname}[0] = (CurrentBar >= 1 && Time[0].Date != Time[1].Date && Open[0] < Close[1]) ? 1.0 : 0.0;")
 
     helper_methods: list[str] = []
     if "SMA" in helpers_needed:
@@ -652,6 +746,101 @@ def _build_indicator_helpers_and_updates(
             double ll = double.PositiveInfinity;
             for (int i = n - 1 - period; i < n - 1; i++) if (src[i] < ll) ll = src[i];
             return ll;
+        }""")
+    if "KAMA" in helpers_needed:
+        helper_methods.append("""
+        private static double HqKamaStep(List<double> close, int period, ref double prev)
+        {
+            int n = close.Count;
+            if (n < period) return double.NaN;
+            if (n == period) { prev = close[n - 1]; return prev; }
+            double change = Math.Abs(close[n - 1] - close[n - 1 - period]);
+            double vol = 0.0;
+            for (int j = n - period; j < n; j++) vol += Math.Abs(close[j] - close[j - 1]);
+            double er = vol > 1e-12 ? change / vol : 0.0;
+            double fastSc = 2.0 / 3.0, slowSc = 2.0 / 31.0;
+            double sc = Math.Pow(er * (fastSc - slowSc) + slowSc, 2.0);
+            prev = prev + sc * (close[n - 1] - prev);
+            return prev;
+        }""")
+    if "PSAR" in helpers_needed:
+        helper_methods.append("""
+        private class HqPsarState { public bool init = false, isLong = true; public double sar = 0, ep = 0, af = 0.02; }
+        private static double HqPsarStep(List<double> high, List<double> low, List<double> close, double step, double maxAf, HqPsarState st)
+        {
+            int n = close.Count;
+            if (n < 2) return double.NaN;
+            if (!st.init)
+            {
+                st.init = true;
+                st.isLong = close[1] >= close[0];
+                st.sar = st.isLong ? low[0] : high[0];
+                st.ep = st.isLong ? high[1] : low[1];
+                st.af = step;
+                return st.sar;
+            }
+            int i = n - 1;
+            double sar = st.sar + st.af * (st.ep - st.sar);
+            if (st.isLong)
+            {
+                sar = Math.Min(sar, Math.Min(low[i - 1], low[i - 2]));
+                if (low[i] < sar) { st.isLong = false; sar = st.ep; st.ep = low[i]; st.af = step; }
+                else if (high[i] > st.ep) { st.ep = high[i]; st.af = Math.Min(st.af + step, maxAf); }
+            }
+            else
+            {
+                sar = Math.Max(sar, Math.Max(high[i - 1], high[i - 2]));
+                if (high[i] > sar) { st.isLong = true; sar = st.ep; st.ep = high[i]; st.af = step; }
+                else if (low[i] < st.ep) { st.ep = low[i]; st.af = Math.Min(st.af + step, maxAf); }
+            }
+            st.sar = sar;
+            return sar;
+        }""")
+    if "WILLR" in helpers_needed:
+        helper_methods.append("""
+        private static double HqWilliamsR(List<double> high, List<double> low, List<double> close, int period)
+        {
+            int n = close.Count;
+            if (period <= 0 || n < period) return double.NaN;
+            double hh = double.NegativeInfinity, ll = double.PositiveInfinity;
+            for (int i = n - period; i < n; i++) { if (high[i] > hh) hh = high[i]; if (low[i] < ll) ll = low[i]; }
+            double span = hh - ll;
+            return span > 1e-12 ? -100.0 * (hh - close[n - 1]) / span : -50.0;
+        }""")
+    if "MIDPOINT" in helpers_needed:
+        helper_methods.append("""
+        private static double HqMidpoint(List<double> high, List<double> low, int period)
+        {
+            int n = high.Count;
+            if (period <= 0 || n < period) return double.NaN;
+            double hh = double.NegativeInfinity, ll = double.PositiveInfinity;
+            for (int i = n - period; i < n; i++) { if (high[i] > hh) hh = high[i]; if (low[i] < ll) ll = low[i]; }
+            return 0.5 * (hh + ll);
+        }""")
+    if "SQUEEZE" in helpers_needed:
+        helper_methods.append("""
+        private static double HqSqueezeMomStep(List<double> high, List<double> low, List<double> close, int period, List<double> deltaBuf)
+        {
+            int n = close.Count;
+            double sma = HqSma(close, period);
+            if (double.IsNaN(sma)) { deltaBuf.Add(double.NaN); return double.NaN; }
+            double hh = double.NegativeInfinity, ll = double.PositiveInfinity;
+            for (int i = n - period; i < n; i++) { if (high[i] > hh) hh = high[i]; if (low[i] < ll) ll = low[i]; }
+            deltaBuf.Add(close[n - 1] - 0.5 * (0.5 * (hh + ll) + sma));
+            if (deltaBuf.Count < period) return double.NaN;
+            double pf = period, sumX = pf * (pf - 1.0) * 0.5, sumX2 = pf * (pf - 1.0) * (2.0 * pf - 1.0) / 6.0;
+            double denom = pf * sumX2 - sumX * sumX;
+            if (Math.Abs(denom) < 1e-12) return double.NaN;
+            double sumY = 0.0, sumXY = 0.0;
+            for (int k = 0; k < period; k++)
+            {
+                double y = deltaBuf[deltaBuf.Count - period + k];
+                if (double.IsNaN(y)) return double.NaN;
+                sumY += y; sumXY += k * y;
+            }
+            double slope = (pf * sumXY - sumX * sumY) / denom;
+            double intercept = (sumY - slope * sumX) / pf;
+            return intercept + slope * (pf - 1.0);
         }""")
 
     return fields, init_lines, update_lines, helper_methods

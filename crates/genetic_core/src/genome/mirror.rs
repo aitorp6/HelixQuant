@@ -19,6 +19,16 @@ pub fn mirror_indicator_name(name: &str) -> &str {
         "DIMinus" => "DIPlus",
         "HighestPrev" => "LowestPrev",
         "LowestPrev" => "HighestPrev",
+        "VWAPUpper" => "VWAPLower",
+        "VWAPLower" => "VWAPUpper",
+        "BullishEngulfing" => "BearishEngulfing",
+        "BearishEngulfing" => "BullishEngulfing",
+        "Hammer" => "ShootingStar",
+        "ShootingStar" => "Hammer",
+        "BullishThreeBarReversal" => "BearishThreeBarReversal",
+        "BearishThreeBarReversal" => "BullishThreeBarReversal",
+        "SessionGapUp" => "SessionGapDown",
+        "SessionGapDown" => "SessionGapUp",
         other => other,
     }
 }
@@ -56,6 +66,13 @@ pub fn mirror_expr(expr: &BoolExpr, registry: &IndicatorRegistry) -> BoolExpr {
             if is_non_directional(&left.indicator, registry) {
                 return expr.clone();
             }
+            if registry.get(&left.indicator).map(|p| p.metadata().domain) == Some(SeriesDomain::Pattern) {
+                return BoolExpr::Cmp {
+                    left: mirror_series_ref(left),
+                    op: *op,
+                    right: right.clone(),
+                };
+            }
             let new_op = match op {
                 CmpOp::Gt => CmpOp::Lt,
                 CmpOp::Lt => CmpOp::Gt,
@@ -66,7 +83,9 @@ pub fn mirror_expr(expr: &BoolExpr, registry: &IndicatorRegistry) -> BoolExpr {
                     let domain = registry.get(&left.indicator).map(|p| p.metadata().domain);
                     let nc = match domain {
                         Some(SeriesDomain::Oscillator100) => 100.0 - c,
-                        Some(SeriesDomain::OscillatorCentered) => -c,
+                        Some(SeriesDomain::OscillatorCentered) => {
+                            if left.indicator == "WilliamsR" { -100.0 - c } else { -c }
+                        }
                         _ => *c,
                     };
                     Operand::Const(nc)
@@ -92,7 +111,9 @@ pub fn mirror_expr(expr: &BoolExpr, registry: &IndicatorRegistry) -> BoolExpr {
                     let domain = registry.get(&left.indicator).map(|p| p.metadata().domain);
                     let nc = match domain {
                         Some(SeriesDomain::Oscillator100) => 100.0 - c,
-                        Some(SeriesDomain::OscillatorCentered) => -c,
+                        Some(SeriesDomain::OscillatorCentered) => {
+                            if left.indicator == "WilliamsR" { -100.0 - c } else { -c }
+                        }
                         _ => *c,
                     };
                     Operand::Const(nc)
@@ -223,6 +244,42 @@ mod tests {
             right: Operand::Series(SeriesRef { indicator: "VolumeSMA".into(), params: vec![20.0], shift: 0 }),
         };
         assert_eq!(mirror_expr(&vol, &reg), vol);
+
+        // 6. Pattern rules: directional patterns swap while keeping `> 0.5`; neutral patterns stay identical
+        let bull_eng = BoolExpr::Cmp {
+            left: SeriesRef { indicator: "BullishEngulfing".into(), params: vec![], shift: 0 },
+            op: CmpOp::Gt,
+            right: Operand::Const(0.5),
+        };
+        assert_eq!(
+            mirror_expr(&bull_eng, &reg),
+            BoolExpr::Cmp {
+                left: SeriesRef { indicator: "BearishEngulfing".into(), params: vec![], shift: 0 },
+                op: CmpOp::Gt,
+                right: Operand::Const(0.5),
+            }
+        );
+        let inside = BoolExpr::Cmp {
+            left: SeriesRef { indicator: "InsideBar".into(), params: vec![], shift: 0 },
+            op: CmpOp::Gt,
+            right: Operand::Const(0.5),
+        };
+        assert_eq!(mirror_expr(&inside, &reg), inside);
+
+        // 7. WilliamsR (-100..0): WilliamsR < -80 -> WilliamsR > -20
+        let wr = BoolExpr::Cmp {
+            left: SeriesRef { indicator: "WilliamsR".into(), params: vec![14.0], shift: 0 },
+            op: CmpOp::Lt,
+            right: Operand::Const(-80.0),
+        };
+        assert_eq!(
+            mirror_expr(&wr, &reg),
+            BoolExpr::Cmp {
+                left: SeriesRef { indicator: "WilliamsR".into(), params: vec![14.0], shift: 0 },
+                op: CmpOp::Gt,
+                right: Operand::Const(-20.0),
+            }
+        );
     }
 
     #[test]

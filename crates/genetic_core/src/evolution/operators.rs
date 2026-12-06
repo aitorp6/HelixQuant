@@ -160,6 +160,14 @@ fn point_mutate_node<R: Rng + ?Sized>(
         BoolExpr::Or(a, b) => BoolExpr::And(a.clone(), b.clone()),
         BoolExpr::Not(a) => (**a).clone(),
         BoolExpr::Cmp { left, op, right } => {
+            if registry.get(&left.indicator).map(|p| p.metadata().domain) == Some(SeriesDomain::Pattern) {
+                let new_left = mutate_series_ref(left, rng, registry, grammar);
+                return BoolExpr::Cmp {
+                    left: new_left,
+                    op: CmpOp::Gt,
+                    right: Operand::Const(0.5),
+                };
+            }
             let new_op = if rng.gen_bool(0.4) {
                 match op {
                     CmpOp::Gt => CmpOp::Lt,
@@ -191,6 +199,10 @@ fn point_mutate_node<R: Rng + ?Sized>(
                         Some(SeriesDomain::OscillatorCentered) => {
                             if new_left.indicator == "CCI" {
                                 (c + rng.gen_range(-50.0..=50.0)).round()
+                            } else if new_left.indicator == "WilliamsR" {
+                                (c + rng.gen_range(-15.0..=15.0)).round().clamp(-95.0, -5.0)
+                            } else if new_left.indicator == "ChaikinVolatility" {
+                                (c + rng.gen_range(-10.0..=10.0)).round()
                             } else {
                                 c + rng.gen_range(-1.0..=1.0)
                             }

@@ -469,3 +469,71 @@ def test_entry_windows_rust_python_and_ninjascript_parity():
     cs_code, _ = export_strategy("ninjascript", g, {"strategy_name": "MultiWindowStrat"})
     assert "(t >= 93000 && t <= 113000) || (t >= 140000 && t <= 153000)" in cs_code
     assert cs_code.count("{") == cs_code.count("}")
+
+
+def test_batch2_indicators_and_patterns_rust_python_ninjascript_parity():
+    g = _sample_genome()
+    g["direction"] = "LongShort"
+    g["entry_long"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "HMA", "params": [9.0], "shift": 0}}}},
+            {
+                "And": [
+                    {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "KAMA", "params": [10.0], "shift": 0}}}},
+                    {
+                        "And": [
+                            {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "ParabolicSAR", "params": [0.02, 0.2], "shift": 0}}}},
+                            {
+                                "And": [
+                                    {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "VWAPLower", "params": [1.0], "shift": 0}}}},
+                                    {
+                                        "And": [
+                                            {"Cmp": {"left": {"indicator": "WilliamsR", "params": [14.0], "shift": 0}, "op": "Gt", "right": {"Const": -80.0}}},
+                                            {
+                                                "And": [
+                                                    {"Cmp": {"left": {"indicator": "SqueezeMomentum", "params": [20.0], "shift": 0}, "op": "Gt", "right": {"Const": 0.0}}},
+                                                    {
+                                                        "Or": [
+                                                            {"Cmp": {"left": {"indicator": "BullishEngulfing", "params": [], "shift": 0}, "op": "Gt", "right": {"Const": 0.5}}},
+                                                            {"Cmp": {"left": {"indicator": "InsideBar", "params": [], "shift": 0}, "op": "Gt", "right": {"Const": 0.5}}},
+                                                        ]
+                                                    },
+                                                ]
+                                            },
+                                        ]
+                                    },
+                                ]
+                            },
+                        ]
+                    },
+                ]
+            },
+        ]
+    }
+    g["entry_short"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "IchimokuTenkan", "params": [9.0], "shift": 0}, "op": "Lt", "right": {"Series": {"indicator": "IchimokuKijun", "params": [26.0], "shift": 0}}}},
+            {
+                "And": [
+                    {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Lt", "right": {"Series": {"indicator": "VWAPUpper", "params": [1.0], "shift": 0}}}},
+                    {
+                        "And": [
+                            {"Cmp": {"left": {"indicator": "ChaikinVolatility", "params": [10.0, 10.0], "shift": 0}, "op": "Gt", "right": {"Const": -50.0}}},
+                            {
+                                "Or": [
+                                    {"Cmp": {"left": {"indicator": "BearishEngulfing", "params": [], "shift": 0}, "op": "Gt", "right": {"Const": 0.5}}},
+                                    {"Cmp": {"left": {"indicator": "Doji", "params": [], "shift": 0}, "op": "Gt", "right": {"Const": 0.5}}},
+                                ]
+                            },
+                        ]
+                    },
+                ]
+            },
+        ]
+    }
+    _assert_rust_python_parity(g)
+
+    cs_code, _ = export_strategy("ninjascript", g, {"strategy_name": "Batch2AndPatterns"})
+    for helper in ("HqKamaStep(", "HqPsarStep(", "HqWilliamsR(", "HqMidpoint(", "HqSqueezeMomStep("):
+        assert helper in cs_code
+    assert cs_code.count("{") == cs_code.count("}")

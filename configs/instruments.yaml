@@ -12,6 +12,13 @@ MNQ:
   commission_per_side: 0.95  # From NT
   slippage_ticks: 1
 
+M2K:
+  symbol: M2K
+  tick_size: 0.1
+  point_value: 5.0
+  commission_per_side: 0.95  # From NT (CME Micro E-mini Russell 2000)
+  slippage_ticks: 1
+
 ES:
   symbol: ES
   tick_size: 0.25

@@ -110,7 +110,11 @@ pub fn random_params_for<R: Rng + ?Sized>(rng: &mut R, meta: &IndicatorMetadata)
                 rng.gen_range(lo..=hi.max(lo)) as f64
             } else {
                 let raw = rng.gen_range(spec.min..=spec.max);
-                (raw * 10.0).round() / 10.0
+                if spec.max <= 0.2 {
+                    (raw * 100.0).round() / 100.0
+                } else {
+                    (raw * 10.0).round() / 10.0
+                }
             }
         })
         .collect();
@@ -146,6 +150,14 @@ pub fn random_leaf<R: Rng + ?Sized>(
     let pool = active_indicators(registry, grammar);
     let left_meta = &pool[rng.gen_range(0..pool.len())];
     let left = random_series_ref(rng, left_meta, grammar.max_shift);
+
+    if left_meta.domain == SeriesDomain::Pattern {
+        return BoolExpr::Cmp {
+            left,
+            op: CmpOp::Gt,
+            right: Operand::Const(0.5),
+        };
+    }
 
     let same_domain: Vec<&IndicatorMetadata> = pool
         .iter()
@@ -196,6 +208,10 @@ pub fn random_leaf<R: Rng + ?Sized>(
                     [-2.5, -2.0, -1.5, -1.0, 0.0, 1.0, 1.5, 2.0, 2.5][rng.gen_range(0..9)]
                 } else if left_meta.name == "PPO" {
                     [-1.0, -0.5, 0.0, 0.5, 1.0][rng.gen_range(0..5)]
+                } else if left_meta.name == "WilliamsR" {
+                    [-80.0, -70.0, -50.0, -30.0, -20.0][rng.gen_range(0..5)]
+                } else if left_meta.name == "ChaikinVolatility" {
+                    [-20.0, -10.0, 0.0, 10.0, 20.0][rng.gen_range(0..5)]
                 } else {
                     0.0
                 }

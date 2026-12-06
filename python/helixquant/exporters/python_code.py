@@ -413,6 +413,202 @@ def compute_series(df: pd.DataFrame, day_idx: np.ndarray, name: str, params: lis
         for i in range(p, n):
             out[i] = float(np.min(l[i - p : i]))
         return out
+    if name == "HMA":
+        p = max(2, round(params[0]))
+        half = max(1, p // 2)
+        sqrt_p = max(1, int(math.floor(math.sqrt(p))))
+        wma_h = compute_wma(c, half)
+        wma_f = compute_wma(c, p)
+        diff = np.where(np.isnan(wma_h) | np.isnan(wma_f), np.nan, 2.0 * wma_h - wma_f)
+        return compute_wma(diff, sqrt_p)
+    if name == "KAMA":
+        p = max(1, round(params[0]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        if n > p:
+            fast_sc, slow_sc = 2.0 / 3.0, 2.0 / 31.0
+            prev = float(c[p - 1])
+            out[p - 1] = prev
+            for i in range(p, n):
+                change = abs(float(c[i] - c[i - p]))
+                vol = float(np.sum(np.abs(np.diff(c[i - p : i + 1]))))
+                er = change / vol if vol > 1e-12 else 0.0
+                sc = (er * (fast_sc - slow_sc) + slow_sc) ** 2
+                prev = prev + sc * (float(c[i]) - prev)
+                out[i] = prev
+        return out
+    if name == "ParabolicSAR":
+        step = max(0.005, float(params[0]))
+        max_af = max(step, float(params[1]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        if n >= 2:
+            is_long = c[1] >= c[0]
+            sar = float(l[0] if is_long else h[0])
+            ep = float(h[1] if is_long else l[1])
+            af = step
+            out[1] = sar
+            for i in range(2, n):
+                sar = sar + af * (ep - sar)
+                if is_long:
+                    sar = min(sar, float(l[i - 1]), float(l[i - 2]))
+                    if l[i] < sar:
+                        is_long = False
+                        sar = ep
+                        ep = float(l[i])
+                        af = step
+                    elif h[i] > ep:
+                        ep = float(h[i])
+                        af = min(af + step, max_af)
+                else:
+                    sar = max(sar, float(h[i - 1]), float(h[i - 2]))
+                    if h[i] > sar:
+                        is_long = True
+                        sar = ep
+                        ep = float(h[i])
+                        af = step
+                    elif l[i] < ep:
+                        ep = float(l[i])
+                        af = min(af + step, max_af)
+                out[i] = sar
+        return out
+    if name in ("VWAPUpper", "VWAPLower"):
+        mult = float(params[0])
+        upper = name == "VWAPUpper"
+        out = np.full(n, np.nan, dtype=np.float64)
+        cum_pv = cum_pv2 = cum_v = 0.0
+        prev_d = -1
+        for i in range(n):
+            if day_idx[i] != prev_d:
+                cum_pv = cum_pv2 = cum_v = 0.0
+                prev_d = int(day_idx[i])
+            tp = (h[i] + l[i] + c[i]) / 3.0
+            vol = max(0.0, float(v[i]))
+            cum_pv += tp * vol
+            cum_pv2 += tp * tp * vol
+            cum_v += vol
+            if cum_v > 0.0:
+                vw = cum_pv / cum_v
+                sd = math.sqrt(max(0.0, cum_pv2 / cum_v - vw * vw))
+                out[i] = vw + mult * sd if upper else vw - mult * sd
+            else:
+                out[i] = tp
+        return out
+    if name == "WilliamsR":
+        p = max(1, round(params[0]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        for i in range(p - 1, n):
+            hh = float(np.max(h[i + 1 - p : i + 1]))
+            ll = float(np.min(l[i + 1 - p : i + 1]))
+            span = hh - ll
+            out[i] = -100.0 * (hh - float(c[i])) / span if span > 1e-12 else -50.0
+        return out
+    if name == "ChaikinVolatility":
+        ep, rp = max(1, round(params[0])), max(1, round(params[1]))
+        ema_hl = compute_ema(h - l, ep)
+        out = np.full(n, np.nan, dtype=np.float64)
+        for i in range(rp, n):
+            if not math.isnan(ema_hl[i]) and not math.isnan(ema_hl[i - rp]) and abs(ema_hl[i - rp]) > 1e-12:
+                out[i] = 100.0 * (ema_hl[i] - ema_hl[i - rp]) / ema_hl[i - rp]
+        return out
+    if name == "SqueezeMomentum":
+        p = max(2, round(params[0]))
+        sma = compute_sma(c, p)
+        delta = np.full(n, np.nan, dtype=np.float64)
+        for i in range(p - 1, n):
+            if math.isnan(sma[i]):
+                continue
+            hh = float(np.max(h[i + 1 - p : i + 1]))
+            ll = float(np.min(l[i + 1 - p : i + 1]))
+            delta[i] = float(c[i]) - 0.5 * (0.5 * (hh + ll) + float(sma[i]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        pf = float(p)
+        sum_x = pf * (pf - 1.0) * 0.5
+        sum_x2 = pf * (pf - 1.0) * (2.0 * pf - 1.0) / 6.0
+        denom = pf * sum_x2 - sum_x * sum_x
+        if abs(denom) >= 1e-12:
+            for i in range(p - 1, n):
+                seg = delta[i + 1 - p : i + 1]
+                if np.any(np.isnan(seg)):
+                    continue
+                sum_y = float(np.sum(seg))
+                sum_xy = float(np.dot(np.arange(p, dtype=np.float64), seg))
+                slope = (pf * sum_xy - sum_x * sum_y) / denom
+                intercept = (sum_y - slope * sum_x) / pf
+                out[i] = intercept + slope * (pf - 1.0)
+        return out
+    if name in ("IchimokuTenkan", "IchimokuKijun"):
+        p = max(1, round(params[0]))
+        out = np.full(n, np.nan, dtype=np.float64)
+        for i in range(p - 1, n):
+            out[i] = 0.5 * (float(np.max(h[i + 1 - p : i + 1])) + float(np.min(l[i + 1 - p : i + 1])))
+        return out
+    if name == "BullishEngulfing":
+        out = np.zeros(n, dtype=np.float64)
+        for i in range(1, n):
+            if c[i - 1] < o[i - 1] and c[i] > o[i] and o[i] <= c[i - 1] and c[i] >= o[i - 1] and (c[i] - o[i]) > (o[i - 1] - c[i - 1]):
+                out[i] = 1.0
+        return out
+    if name == "BearishEngulfing":
+        out = np.zeros(n, dtype=np.float64)
+        for i in range(1, n):
+            if c[i - 1] > o[i - 1] and c[i] < o[i] and o[i] >= c[i - 1] and c[i] <= o[i - 1] and (o[i] - c[i]) > (c[i - 1] - o[i - 1]):
+                out[i] = 1.0
+        return out
+    if name == "Hammer":
+        out = np.zeros(n, dtype=np.float64)
+        for i in range(n):
+            rng = float(h[i] - l[i])
+            if rng <= 1e-12: continue
+            bhi, blo = max(float(o[i]), float(c[i])), min(float(o[i]), float(c[i]))
+            body = bhi - blo
+            if (blo - float(l[i])) >= 2.0 * max(body, rng * 0.05) and (float(h[i]) - bhi) <= 0.15 * rng and (bhi - float(l[i])) >= 0.65 * rng:
+                out[i] = 1.0
+        return out
+    if name == "ShootingStar":
+        out = np.zeros(n, dtype=np.float64)
+        for i in range(n):
+            rng = float(h[i] - l[i])
+            if rng <= 1e-12: continue
+            bhi, blo = max(float(o[i]), float(c[i])), min(float(o[i]), float(c[i]))
+            body = bhi - blo
+            if (float(h[i]) - bhi) >= 2.0 * max(body, rng * 0.05) and (blo - float(l[i])) <= 0.15 * rng and (float(h[i]) - blo) >= 0.65 * rng:
+                out[i] = 1.0
+        return out
+    if name == "Doji":
+        out = np.zeros(n, dtype=np.float64)
+        rng = h - l
+        valid = (rng > 1e-12) & (np.abs(c - o) <= 0.10 * rng)
+        out[valid] = 1.0
+        return out
+    if name == "InsideBar":
+        out = np.zeros(n, dtype=np.float64)
+        if n > 1:
+            out[1:] = np.where((h[1:] <= h[:-1]) & (l[1:] >= l[:-1]), 1.0, 0.0)
+        return out
+    if name == "OutsideBar":
+        out = np.zeros(n, dtype=np.float64)
+        if n > 1:
+            out[1:] = np.where((h[1:] > h[:-1]) & (l[1:] < l[:-1]), 1.0, 0.0)
+        return out
+    if name == "BullishThreeBarReversal":
+        out = np.zeros(n, dtype=np.float64)
+        if n > 2:
+            out[2:] = np.where((l[1:-1] < l[:-2]) & (l[1:-1] < l[2:]) & (c[2:] > h[1:-1]), 1.0, 0.0)
+        return out
+    if name == "BearishThreeBarReversal":
+        out = np.zeros(n, dtype=np.float64)
+        if n > 2:
+            out[2:] = np.where((h[1:-1] > h[:-2]) & (h[1:-1] > h[2:]) & (c[2:] < l[1:-1]), 1.0, 0.0)
+        return out
+    if name == "SessionGapUp":
+        out = np.zeros(n, dtype=np.float64)
+        if n > 1:
+            out[1:] = np.where((day_idx[1:] != day_idx[:-1]) & (o[1:] > c[:-1]), 1.0, 0.0)
+        return out
+    if name == "SessionGapDown":
+        out = np.zeros(n, dtype=np.float64)
+        if n > 1:
+            out[1:] = np.where((day_idx[1:] != day_idx[:-1]) & (o[1:] < c[:-1]), 1.0, 0.0)
+        return out
     raise ValueError(f"Unsupported indicator: {name}")
 
 

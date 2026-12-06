@@ -1,4 +1,4 @@
-# Built-in Indicators (42 Series)
+# Built-in Indicators & Candlestick Patterns (63 Series)
 
 All indicators are implemented in `crates/genetic_core/src/indicators/builtins.rs` and registered in `IndicatorRegistry::with_builtins()`.
 
@@ -6,17 +6,18 @@ All indicators are implemented in `crates/genetic_core/src/indicators/builtins.r
 
 To enforce strongly-typed rule trees (STGP) and avoid dimensionally invalid expressions, the genetic generator (`crates/genetic_core/src/genome/generator.rs`) builds leaf nodes as either **trend checks** (`20%` `Rising`/`Falling` over `1..=3` bars) or **comparisons/crosses** (`80%` `Cmp`/`Cross` within compatible series or valid constants):
 
-- `Price` (`20` series): Price-level series (`Open`, `Close`, moving averages, bands, `VWAP`, `Supertrend`, session & previous-bar highs/lows). **Compared only against other `Price` series** (no constants).
+- `Price` (`27` series): Price-level series (`Open`, `Close`, moving averages including `HMA`/`KAMA`/`ParabolicSAR`, bands, `VWAP`/`VWAPUpper`/`VWAPLower`, `IchimokuTenkan`/`IchimokuKijun`, `Supertrend`, session & previous-bar highs/lows). **Compared only against other `Price` series** (no constants).
 - `Oscillator100` (`7` series): Bounded `[0..100]` oscillators (`RSI`, `ADX`, `DIPlus`, `DIMinus`, `MFI`, `StochK`, `StochD`). Compared against constants `[10..90]` in steps of `5` (`65%`) or another `Oscillator100` series (`35%`).
-- `OscillatorCentered` (`7` series): Oscillators centered around `0` (`MACD*`, `PPO`, `ZScoreClose`, `ROC`, `CCI`). Compared against indicator-specific constants (`65%`: `CCI` `[-150, -100, 0, 100, 150]`, `ROC` `[-2, -1, -0.5, 0, 0.5, 1, 2]`, `ZScoreClose` `[-2.5..2.5]`, `PPO` `[-1, -0.5, 0, 0.5, 1]`, `MACD*` `0.0`) or another `OscillatorCentered` series (`35%`).
+- `OscillatorCentered` (`10` series): Oscillators centered around `0` or negative/positive bounds (`MACD*`, `PPO`, `ZScoreClose`, `ROC`, `CCI`, `WilliamsR`, `ChaikinVolatility`, `SqueezeMomentum`). Compared against indicator-specific constants (`65%`: `CCI` `[-150..150]`, `ROC` `[-2..2]`, `ZScoreClose` `[-2.5..2.5]`, `PPO` `[-1..1]`, `WilliamsR` `[-80, -70, -50, -30, -20]`, `ChaikinVolatility` `[-20..20]`, `MACD*`/`SqueezeMomentum` `0.0`) or another `OscillatorCentered` series (`35%`).
 - `Volatility` (`5` series): `ATR`, `ATRSMA`, `BarRange`, and `BBWidth` compare only against each other (no constants). **`ATRPct`** is scale-isolated and compares only against itself (different periods/shifts) or percentage constants `[0.25, 0.5, 1.0, 1.5, 2.0, 3.0]` (`65%`).
 - `Volume` (`3` series): `Volume` and `VolumeSMA` compare only against each other (no constants). **`RelativeVolume`** is scale-isolated and compares only against itself (different periods/shifts) or ratio constants `[0.5, 0.8, 1.0, 1.2, 1.5, 2.0, 2.5]` (`65%`).
+- `Pattern` (`11` series): Boolean candlestick & gap primitives (`1.0` when active, `0.0` otherwise). Always generated and mutated canonically as `Pattern > 0.5` (negated via `Not(Pattern > 0.5)`). In `LongShortSymmetric`, directional patterns mirror (`BullishEngulfing` $\leftrightarrow$ `BearishEngulfing`, `Hammer` $\leftrightarrow$ `ShootingStar`, `BullishThreeBarReversal` $\leftrightarrow$ `BearishThreeBarReversal`, `SessionGapUp` $\leftrightarrow$ `SessionGapDown`) while neutral patterns (`Doji`, `InsideBar`, `OutsideBar`) stay identical.
 
 ---
 
 ## Complete Catalog
 
-### `Price` Domain (20 series)
+### `Price` Domain (27 series)
 
 | Name | Parameters & Bounds | Default Sets | Notes / Formula |
 |---|---|---|---|
@@ -40,6 +41,13 @@ To enforce strongly-typed rule trees (STGP) and avoid dimensionally invalid expr
 | `Supertrend` | `period` `[5..50]`, `mult` `[1.0..5.0]` | `[10, 3.0], [14, 2.0]` | ATR-ratcheting trend line around `(H+L)/2` |
 | `HighestPrev` | `period` `[2..200]` | `[10], [20], [50]` | `max(High)` over previous `period` bars (excluding current bar) |
 | `LowestPrev` | `period` `[2..200]` | `[10], [20], [50]` | `min(Low)` over previous `period` bars (excluding current bar) |
+| `HMA` | `period` `[4..200]` | `[9], [20], [50]` | Hull Moving Average: `WMA(2*WMA(n/2) - WMA(n), floor(sqrt(n)))` |
+| `KAMA` | `period` `[2..100]` | `[10], [20]` | Kaufman Adaptive Moving Average (`fast=2`, `slow=30`) |
+| `ParabolicSAR` | `step` `[0.01..0.05]`, `max_af` `[0.10..0.40]` | `[0.02, 0.20]` | Wilder's Parabolic Stop-and-Reverse |
+| `VWAPUpper` | `mult` `[0.5..3.5]` | `[1.0], [2.0]` | Intraday `VWAP + mult * StdDev(TP, session)` |
+| `VWAPLower` | `mult` `[0.5..3.5]` | `[1.0], [2.0]` | Intraday `VWAP - mult * StdDev(TP, session)` |
+| `IchimokuTenkan` | `period` `[5..30]` | `[9]` | Tenkan-sen conversion line: `(HH_p + LL_p) / 2` |
+| `IchimokuKijun` | `period` `[15..80]` | `[26]` | Kijun-sen base line: `(HH_p + LL_p) / 2` |
 
 ### `Oscillator100` Domain (7 series)
 
@@ -53,7 +61,7 @@ To enforce strongly-typed rule trees (STGP) and avoid dimensionally invalid expr
 | `StochK` | `k_period` `[5..30]`, `d_period` `[2..10]` | `[14, 3]` | Raw %K over `k_period` |
 | `StochD` | `k_period` `[5..30]`, `d_period` `[2..10]` | `[14, 3]` | `SMA(%K, d_period)` |
 
-### `OscillatorCentered` Domain (7 series)
+### `OscillatorCentered` Domain (10 series)
 
 | Name | Parameters & Bounds | Default Sets | Notes / Formula |
 |---|---|---|---|
@@ -64,6 +72,9 @@ To enforce strongly-typed rule trees (STGP) and avoid dimensionally invalid expr
 | `ZScoreClose` | `period` `[5..200]` | `[20], [50]` | `(Close - SMA(Close, p)) / PopStdDev(Close, p)` |
 | `ROC` | `period` `[2..100]` | `[10], [20]` | `100 * (Close[t] - Close[t-p]) / Close[t-p]` |
 | `CCI` | `period` `[5..60]` | `[14], [20]` | `(TP - SMA(TP, p)) / (0.015 * MeanDev)` |
+| `WilliamsR` | `period` `[5..50]` | `[14], [21]` | `-100 * (HH_p - Close) / (HH_p - LL_p)` (`-100..0`, mirrored as `-100 - c`) |
+| `ChaikinVolatility` | `ema_period` `[5..30]`, `roc_period` `[5..30]` | `[10, 10]` | `100 * ROC(EMA(High - Low, ema_period), roc_period)` |
+| `SqueezeMomentum` | `period` `[10..50]` | `[20]` | Linear regression value of `Close - avg(DonchianMid, SMA)` |
 
 ### `Volatility` Domain (5 series)
 
@@ -82,6 +93,22 @@ To enforce strongly-typed rule trees (STGP) and avoid dimensionally invalid expr
 | `Volume` | — | `[]` | Bar volume |
 | `VolumeSMA` | `period` `[2..200]` | `[10], [20], [50]` | Simple moving average of `Volume` |
 | `RelativeVolume` | `period` `[5..100]` | `[20], [50]` | `Volume / VolumeSMA(period)` |
+
+### `Pattern` Domain (11 series, `1.0` or `0.0`)
+
+| Name | Parameters & Bounds | Default Sets | Notes / Formula |
+|---|---|---|---|
+| `BullishEngulfing` | — | `[]` | Bearish prior bar engulfed by bullish current body (`Open <= Close[1]` & `Close >= Open[1]`) |
+| `BearishEngulfing` | — | `[]` | Bullish prior bar engulfed by bearish current body (`Open >= Close[1]` & `Close <= Open[1]`) |
+| `Hammer` | — | `[]` | Long lower wick ($\ge 2\times$ body), small upper wick, body in top $35\%$ |
+| `ShootingStar` | — | `[]` | Long upper wick ($\ge 2\times$ body), small lower wick, body in bottom $35\%$ |
+| `Doji` | — | `[]` | Indecision bar with body $\le 10\%$ of bar range |
+| `InsideBar` | — | `[]` | `High <= High[1]` and `Low >= Low[1]` |
+| `OutsideBar` | — | `[]` | `High > High[1]` and `Low < Low[1]` |
+| `BullishThreeBarReversal` | — | `[]` | Pivot low at `[1]` (`Low[1] < Low[2]` & `Low[1] < Low[0]`) confirmed by `Close > High[1]` |
+| `BearishThreeBarReversal` | — | `[]` | Pivot high at `[1]` (`High[1] > High[2]` & `High[1] > High[0]`) confirmed by `Close < Low[1]` |
+| `SessionGapUp` | — | `[]` | First bar of new `day_index` with `Open > Close[1]` |
+| `SessionGapDown` | — | `[]` | First bar of new `day_index` with `Open < Close[1]` |
 
 !!! note "Warmup handling"
     All warmup bars return `f64::NAN`. Any comparison, cross, or trend leaf referencing a `NaN` value evaluates to `false` (never triggers spurious signals).

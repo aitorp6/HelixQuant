@@ -13,6 +13,7 @@ pub enum SeriesDomain {
     OscillatorCentered,
     Volatility,
     Volume,
+    Pattern,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]

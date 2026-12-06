@@ -13,7 +13,7 @@ Designed specifically for **CME futures** (e.g., `MES`, `MNQ`, `ES`, `NQ`) with 
 ## Key Highlights
 
 - **Hybrid Rust + Python Architecture:** Heavy computation (CSV parsing, indicator calculation, bitset AST evaluation, futures bar-by-bar backtesting, evolutionary search, Walk-Forward, Monte Carlo, and parameter sensitivity) runs in compiled Rust with zero-serialization PyO3 bindings (`helixquant._engine`).
-- **Strongly-Typed Genetic Programming (STGP):** Strategies evolve as typed Abstract Syntax Trees (`BoolExpr`) grouped by semantic domain (`Price`, `Oscillator100`, `OscillatorCentered`, `Volatility`, `Volume`)—preventing dimensional mismatches like comparing `RSI` against `Close`.
+- **Strongly-Typed Genetic Programming (STGP):** Strategies evolve as typed Abstract Syntax Trees (`BoolExpr`) grouped by semantic domain (`Price`, `Oscillator100`, `OscillatorCentered`, `Volatility`, `Volume`, `Pattern`)—preventing dimensional mismatches like comparing `RSI` against `Close`.
 - **Fast Bitset Evaluation & Caching:** Indicators are cached once in `IndicatorCache`; boolean leaves evaluate into packed `Vec<u64>` bitsets (`BitSeries`), enabling `AND`/`OR`/`NOT` tree evaluation over hundreds of thousands of bars in microseconds.
 - **Deterministic Parallelism:** Uses `rayon` with per-individual `ChaCha8Rng` seeds derived from `(global_seed, generation, index)` for 100% reproducible parallel runs.
 - **Realistic Futures Backtester (`OnBarClose`):**
@@ -41,7 +41,7 @@ flowchart LR
     YAML["YAML Config\n(Pydantic v2)"] --> CLI["Python CLI / Runner\n(Typer + Rich)"]
     CSV["OHLCV CSVs\n(data/*.csv)"] --> RustCore
     CLI --> PyO3["genetic_py\n(PyO3 + Maturin)"]
-    PyO3 --> RustCore["genetic_core (Rust)\n• SoA MarketData & CSV Loader\n• IndicatorRegistry (42 built-ins) & Cache\n• Typed AST (STGP) & BitSeries\n• OnBarClose Futures Backtester\n• Scalar GA + NSGA-II (Rayon)\n• Walk-Forward, Monte Carlo, Sensitivity\n• Synthetic Curves (.hqsynth) & Benchmarks"]
+    PyO3 --> RustCore["genetic_core (Rust)\n• SoA MarketData & CSV Loader\n• IndicatorRegistry (63 built-ins) & Cache\n• Typed AST (STGP) & BitSeries\n• OnBarClose Futures Backtester\n• Scalar GA + NSGA-II (Rayon)\n• Walk-Forward, Monte Carlo, Sensitivity\n• Synthetic Curves (.hqsynth) & Benchmarks"]
     RustCore --> Artifacts["Run Artifacts\n(runs/<timestamp>_<name>/)"]
     Artifacts --> Reports["Interactive HTML Report\n(Plotly)"]
     Artifacts --> Exporters["Pluggable Exporters\n• JSON / YAML / Readable MD\n• Python Standalone\n• NinjaScript (NT8 C#)"]
@@ -144,7 +144,7 @@ You can also define a custom inline `instrument` block directly in any experimen
 ### 1. Inspect available indicators, datasets, and configs
 
 ```bash
-# List all 42 registered Rust indicators and their semantic domains
+# List all 63 registered Rust indicators & candlestick patterns and their semantic domains
 helixquant indicators
 
 # Inspect the included sample CSV dataset using the Rust parser
@@ -277,7 +277,7 @@ grammar:
   allow_breakeven: true
   max_bars_range: null   # Optional [min_bars, max_bars] time stop, e.g. [10, 80]
   allow_pure_time_exit: false  # Allow strategies with max_bars_in_trade and no SL/TP
-  enabled_indicators: [] # Empty = all 42 built-in indicators; or list e.g. ["Close", "EMA", "RSI", "ATR"]
+  enabled_indicators: [] # Empty = all 63 built-ins; or list e.g. ["Close", "EMA", "RSI", "ATR"]
 
 in_sample:
   pct: 0.60              # Chronological In-Sample fraction (0 < pct)
@@ -410,15 +410,16 @@ plotly_include_js: true  # true = fully offline HTML; "cdn" = smaller HTML via C
 
 ---
 
-## Built-in Indicators (42 Series Across 5 Domains)
+## Built-in Indicators & Patterns (63 Series Across 6 Domains)
 
 | Domain | Indicators |
 |---|---|
-| `Price` | `Open`, `High`, `Low`, `Close`, `SMA`, `EMA`, `WMA`, `BBUpper`, `BBMid`, `BBLower`, `KeltnerUpper`, `KeltnerLower`, `DonchianHigh`, `DonchianLow`, `VWAP`, `PrevSessionHigh`, `PrevSessionLow`, `Supertrend`, `HighestPrev`, `LowestPrev` |
+| `Price` | `Open`, `High`, `Low`, `Close`, `SMA`, `EMA`, `WMA`, `HMA`, `KAMA`, `ParabolicSAR`, `BBUpper`, `BBMid`, `BBLower`, `KeltnerUpper`, `KeltnerLower`, `DonchianHigh`, `DonchianLow`, `VWAP`, `VWAPUpper`, `VWAPLower`, `PrevSessionHigh`, `PrevSessionLow`, `Supertrend`, `HighestPrev`, `LowestPrev`, `IchimokuTenkan`, `IchimokuKijun` |
 | `Oscillator100` | `RSI`, `ADX`, `StochK`, `StochD`, `DIPlus`, `DIMinus`, `MFI` |
-| `OscillatorCentered` | `MACDLine`, `MACDSignal`, `MACDHist`, `ROC`, `CCI`, `ZScoreClose`, `PPO` |
+| `OscillatorCentered` | `MACDLine`, `MACDSignal`, `MACDHist`, `ROC`, `CCI`, `ZScoreClose`, `PPO`, `WilliamsR`, `ChaikinVolatility`, `SqueezeMomentum` |
 | `Volatility` | `BarRange`, `ATR`, `ATRSMA`, `BBWidth`, `ATRPct` |
 | `Volume` | `Volume`, `VolumeSMA`, `RelativeVolume` |
+| `Pattern` | `BullishEngulfing`, `BearishEngulfing`, `Hammer`, `ShootingStar`, `Doji`, `InsideBar`, `OutsideBar`, `BullishThreeBarReversal`, `BearishThreeBarReversal`, `SessionGapUp`, `SessionGapDown` |
 
 ---
 

@@ -221,7 +221,9 @@ impl BoolExpr {
                             return Err(GeneticError::InvalidGenome("Non-finite constant".into()));
                         }
                         match left_meta.domain {
-                            SeriesDomain::Oscillator100 | SeriesDomain::OscillatorCentered => {}
+                            SeriesDomain::Oscillator100
+                            | SeriesDomain::OscillatorCentered
+                            | SeriesDomain::Pattern => {}
                             _ if matches!(left.indicator.as_str(), "RelativeVolume" | "ATRPct") => {}
                             other => {
                                 return Err(GeneticError::InvalidGenome(format!(
