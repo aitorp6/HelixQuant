@@ -333,3 +333,40 @@ def test_ninjascript_self_contained_indicators_all_families():
     assert "Bollinger(" not in cs_code
     assert "Stochastics(" not in cs_code
     assert cs_code.count("{") == cs_code.count("}")
+
+
+def test_ninjascript_all_risk_modes_and_remaining_indicators():
+    g = _sample_genome()
+    g["entry_long"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "KeltnerUpper", "params": [20.0, 1.5], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "DonchianHigh", "params": [20.0], "shift": 1}}}},
+            {
+                "And": [
+                    {"Cmp": {"left": {"indicator": "WMA", "params": [10.0], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "KeltnerLower", "params": [20.0, 1.5], "shift": 0}}}},
+                    {"Cmp": {"left": {"indicator": "Volume", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "VolumeSMA", "params": [20.0], "shift": 0}}}},
+                ]
+            },
+        ]
+    }
+    g["entry_short"] = {
+        "And": [
+            {"Cmp": {"left": {"indicator": "ROC", "params": [10.0], "shift": 0}, "op": "Lt", "right": {"Const": 0.0}}},
+            {"Cmp": {"left": {"indicator": "BarRange", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "ATR", "params": [14.0], "shift": 0}}}},
+        ]
+    }
+    g["risk"] = {
+        "stop_loss": {"AtrMultiple": {"period": 14, "mult": 1.5}},
+        "take_profit": {"RrMultiple": 2.0},
+        "trailing_stop": {"AtrMultiple": {"period": 10, "mult": 1.2}},
+        "breakeven_trigger": {"AtrMultiple": {"period": 14, "mult": 0.8}},
+        "max_bars_in_trade": 15,
+    }
+    cs_code, _ = export_strategy("ninjascript", g, {"strategy_name": "FullRiskAndInds"})
+    assert "HqWma(" in cs_code
+    assert "HqHighest(" in cs_code
+    assert "HqAtrStep(" in cs_code
+    assert "pendingAtr_10 = s_ATR_10[0];" in cs_code
+    assert "pendingAtr_14 = s_ATR_14[0];" in cs_code
+    assert "(CurrentBar - entryBarIdx + 1) >= 15" in cs_code
+    assert '"MaxBars"' in cs_code
+    assert cs_code.count("{") == cs_code.count("}")

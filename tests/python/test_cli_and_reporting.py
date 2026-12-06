@@ -314,7 +314,7 @@ def test_cli_validate_runs_and_show(tmp_path: Path, monkeypatch):
 
     res_ok_csv = cli_runner.invoke(
         app,
-        ["validate", str(ROOT / "configs" / "mnq_15m_intraday.yaml")],
+        ["validate", str(ROOT / "configs" / "mnq_15m_quick.yaml")],
     )
     assert res_ok_csv.exit_code == 0, res_ok_csv.stdout
     assert "65,820 bars" in res_ok_csv.stdout
@@ -1301,3 +1301,60 @@ def test_benchmarks_buy_hold_random_entry_and_dsr():
     assert "Random Entry (Median P50)" in html_str
     assert "Random Entry Benchmark" in html_str
     assert html_str.index("Directional Statistics") < html_str.index("Benchmarks &amp; Anti-Overfitting")
+
+
+def test_benchmarks_runner_end_to_end_and_lockbox(tmp_path: Path):
+    from typer.testing import CliRunner
+    from helixquant.cli import app
+    from helixquant.config import (
+        BenchmarksModel,
+        DataConfig,
+        EvolutionModel,
+        InSampleModel,
+        MonteCarloModel,
+        RunConfig,
+        SensitivityModel,
+        TestModel,
+        ValidationModel,
+    )
+    from helixquant.runner import run_experiment
+
+    src_lines = (ROOT / "data" / "MNQ_15min_2024_2026_sample.csv").read_text(encoding="utf-8").splitlines()
+    mini_csv = tmp_path / "mini_mnq.csv"
+    mini_csv.write_text("\n".join(src_lines[:2001]) + "\n", encoding="utf-8")
+
+    cfg = RunConfig(
+        experiment_name="bench_e2e",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(mini_csv)),
+        in_sample=InSampleModel(pct=0.6),
+        validation=ValidationModel(enabled=True, pct=0.2),
+        test=TestModel(enabled=True, show_in_report=False),
+        evolution=EvolutionModel(population_size=6, generations=2, elite_count=1, hall_of_fame_size=2, seed=42),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        benchmarks=BenchmarksModel(enabled=True, random_entry_simulations=15, seed=7),
+        top_n_strategies=1,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(cfg)
+    bench_json = run_dir / "strategies" / "rank_01" / "benchmarks.json"
+    assert bench_json.is_file()
+
+    payload = json.loads((run_dir / "report_payload.json").read_text(encoding="utf-8"))
+    bundles = payload["top_strategies"][0]["split_bundles"]
+    assert bundles["train"]["benchmarks"]["dsr"]["total_evaluations"] > 1
+    assert bundles["val"]["benchmarks"]["dsr"]["total_evaluations"] == 1
+    assert bundles["test"]["benchmarks"]["dsr"]["total_evaluations"] == 1
+
+    locked_html = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Test (Holdout)" not in locked_html
+
+    cli_runner = CliRunner()
+    res = cli_runner.invoke(app, ["report", str(run_dir), "--reveal-oos"])
+    assert res.exit_code == 0, res.stdout
+    unlocked_html = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Test (Holdout)" in unlocked_html
+    assert unlocked_html.count("Benchmarks &amp; Anti-Overfitting") >= 3

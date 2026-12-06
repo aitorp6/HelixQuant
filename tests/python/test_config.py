@@ -14,9 +14,9 @@ def test_load_sample_configs():
     assert inst_mnq.tick_size == 0.25
     assert inst_mnq.point_value == 2.0
 
-    cfg_intraday = load_run_config(ROOT / "configs" / "mnq_15m_intraday.yaml")
-    assert cfg_intraday.in_sample.fitness.mode == "nsga2"
-    assert cfg_intraday.grammar.direction == "LongShortSymmetric"
+    cfg_islands = load_run_config(ROOT / "configs" / "mnq_15m_islands.yaml")
+    assert cfg_islands.islands.enabled is True
+    assert len(cfg_islands.islands.islands) == 3
 
 
 def test_invalid_splits_rejected():

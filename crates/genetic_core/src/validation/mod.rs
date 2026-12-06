@@ -137,4 +137,97 @@ mod tests {
         assert_eq!(re1.simulations, 20);
         assert_eq!(re1.per_sim_sharpe, re2.per_sim_sharpe);
     }
+
+    #[test]
+    fn test_benchmarks_psr_dsr_math_and_short_only_random_entry() {
+        use super::benchmarks::{
+            compute_buy_and_hold, compute_psr_dsr, run_random_entry_benchmark,
+        };
+        use crate::backtest::engine::run_backtest;
+        use crate::backtest::metrics::EquityPoint;
+        use crate::genome::ast::{
+            BoolExpr, CmpOp, Operand, RiskParams, SeriesRef, SessionFilter, StopSpec,
+            StrategyGenome, TradeDirection,
+        };
+
+        // 1. PSR/DSR edge cases & math checks
+        let tiny_eq = vec![EquityPoint { bar_idx: 0, timestamp: 1, day_index: 0, equity: 25_000.0 }];
+        let d_tiny = compute_psr_dsr(&tiny_eq, 25_000.0, 100, None);
+        assert!((d_tiny.psr_pct - 50.0).abs() < 1e-9);
+        assert!((d_tiny.dsr_pct - 50.0).abs() < 1e-9);
+
+        let flat_eq: Vec<EquityPoint> = (0..10)
+            .map(|i| EquityPoint { bar_idx: i, timestamp: i as i64, day_index: i as u32, equity: 25_000.0 })
+            .collect();
+        let d_flat = compute_psr_dsr(&flat_eq, 25_000.0, 100, None);
+        assert!((d_flat.psr_pct - 50.0).abs() < 1e-9);
+
+        // Positive noisy upward equity curve: N=1 => DSR == PSR; N=5000 => DSR < PSR
+        let mut eq_val = 25_000.0;
+        let up_eq: Vec<EquityPoint> = (0..60)
+            .map(|i| {
+                eq_val += if i % 3 == 0 { -10.0 } else { 45.0 };
+                EquityPoint { bar_idx: i, timestamp: i as i64, day_index: i as u32, equity: eq_val }
+            })
+            .collect();
+        let d_n1 = compute_psr_dsr(&up_eq, 25_000.0, 1, None);
+        let d_n5k = compute_psr_dsr(&up_eq, 25_000.0, 5000, None);
+        assert!((d_n1.dsr_pct - d_n1.psr_pct).abs() < 1e-9);
+        assert!(d_n1.psr_pct > 95.0);
+        assert!(d_n5k.dsr_pct < d_n1.dsr_pct);
+
+        // 2. ShortOnly Random Entry + tiny Buy & Hold slice
+        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let md = load_csv(root.join("data/MNQ_15min_2024_2026_sample.csv"), None)
+            .unwrap()
+            .slice(0, 4000)
+            .unwrap();
+        let md_tiny = md.slice(0, 2).unwrap();
+        let mut bt_cfg = crate::backtest::engine::BacktestConfig::default();
+        bt_cfg.instrument = InstrumentSpec::mnq();
+        let bh_tiny = compute_buy_and_hold(&md_tiny, &bt_cfg, 0.0);
+        assert!((bh_tiny.metrics.net_profit - 0.0).abs() < 1e-9);
+
+        let reg = IndicatorRegistry::with_builtins();
+        let cache = IndicatorCache::new();
+        let g_short = StrategyGenome {
+            schema_version: "1.0".to_string(),
+            direction: TradeDirection::ShortOnly,
+            entry_long: None,
+            entry_short: Some(BoolExpr::Cmp {
+                left: SeriesRef { indicator: "Close".into(), params: vec![], shift: 0 },
+                op: CmpOp::Lt,
+                right: Operand::Series(SeriesRef { indicator: "SMA".into(), params: vec![20.0], shift: 0 }),
+            }),
+            exit_long: None,
+            exit_short: None,
+            risk: RiskParams {
+                stop_loss: StopSpec::Ticks(40),
+                take_profit: StopSpec::Ticks(80),
+                trailing_stop: StopSpec::None,
+                breakeven_trigger: StopSpec::None,
+                max_bars_in_trade: None,
+            },
+            session: SessionFilter::default(),
+        };
+        let bt_short = run_backtest(&md, &cache, &reg, &g_short, &bt_cfg).unwrap();
+        assert_eq!(bt_short.metrics.long_trades, 0);
+        assert!(bt_short.metrics.short_trades > 0);
+
+        let re_short = run_random_entry_benchmark(
+            &md,
+            &cache,
+            &reg,
+            &g_short,
+            &bt_cfg,
+            &bt_short.metrics,
+            15,
+            123,
+        )
+        .unwrap();
+        assert_eq!(re_short.target_long_trades, 0);
+        assert_eq!(re_short.target_short_trades, bt_short.metrics.short_trades);
+        assert!(re_short.sharpe.percentile >= 0.0 && re_short.sharpe.percentile <= 100.0);
+        assert!(re_short.sharpe.p_value >= 0.0 && re_short.sharpe.p_value <= 1.0);
+    }
 }
