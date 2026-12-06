@@ -1,3 +1,4 @@
+pub mod benchmarks;
 pub mod monte_carlo;
 pub mod sensitivity;
 pub mod walk_forward;
@@ -113,5 +114,27 @@ mod tests {
         )
         .unwrap();
         assert_eq!(sens.points.len(), 8);
+
+        let bench_cfg = super::benchmarks::BenchmarkConfig {
+            random_entry_simulations: 20,
+            seed: 42,
+            total_evaluations: 500,
+            include_buy_and_hold: true,
+            include_random_entry: true,
+            include_dsr: true,
+        };
+        let b1 = super::benchmarks::run_benchmarks(&md, &cache, &reg, &g, &evo_cfg.backtest, &bench_cfg).unwrap();
+        let b2 = super::benchmarks::run_benchmarks(&md, &cache, &reg, &g, &evo_cfg.backtest, &bench_cfg).unwrap();
+        let bh = b1.buy_and_hold.as_ref().unwrap();
+        assert!(!bh.equity_curve.is_empty());
+        assert_eq!(bh.metrics.total_trades, 1);
+        let dsr = b1.dsr.as_ref().unwrap();
+        assert!(dsr.psr_pct >= 0.0 && dsr.psr_pct <= 100.0);
+        assert!(dsr.dsr_pct >= 0.0 && dsr.dsr_pct <= 100.0);
+        assert!(dsr.dsr_pct <= dsr.psr_pct + 1e-9);
+        let re1 = b1.random_entry.as_ref().unwrap();
+        let re2 = b2.random_entry.as_ref().unwrap();
+        assert_eq!(re1.simulations, 20);
+        assert_eq!(re1.per_sim_sharpe, re2.per_sim_sharpe);
     }
 }

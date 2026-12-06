@@ -116,7 +116,10 @@ def build_pareto_chart(pareto: list[dict[str, Any]], objective_names: list[str] 
     return fig
 
 
-def build_equity_drawdown_chart(segments: list[tuple[str, list[dict[str, Any]], str]]) -> go.Figure:
+def build_equity_drawdown_chart(
+    segments: list[tuple[str, list[dict[str, Any]], str]],
+    bh_curve: list[dict[str, Any]] | None = None,
+) -> go.Figure:
     """segments: list of (label, equity_curve_points, color)."""
     fig = make_subplots(rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.06, row_heights=[0.7, 0.3])
     for label, pts, color in segments:
@@ -129,9 +132,67 @@ def build_equity_drawdown_chart(segments: list[tuple[str, list[dict[str, Any]], 
         fig.add_trace(go.Scatter(x=xs, y=eq, name=f"Equity ({label})", mode="lines", line=dict(color=color, width=2)), row=1, col=1)
         fig.add_trace(go.Scatter(x=xs, y=dd_pct, name=f"DD% ({label})", mode="lines", fill="tozeroy", line=dict(color=color, width=1)), row=2, col=1)
 
+    if bh_curve:
+        bxs = [datetime.fromtimestamp(p["timestamp"], tz=timezone.utc).strftime("%Y-%m-%d %H:%M") for p in bh_curve]
+        beq = np.array([p["equity"] for p in bh_curve], dtype=np.float64)
+        bpeak = np.maximum.accumulate(beq)
+        bdd = np.where(bpeak > 1e-12, -(bpeak - beq) / bpeak * 100.0, 0.0)
+        fig.add_trace(go.Scatter(x=bxs, y=beq, name="Buy & Hold", mode="lines", line=dict(color="#64748b", width=1.6, dash="dash")), row=1, col=1)
+        fig.add_trace(go.Scatter(x=bxs, y=bdd, name="DD% (Buy & Hold)", mode="lines", line=dict(color="#64748b", width=1, dash="dash")), row=2, col=1)
+
     fig.update_layout(title="Equity Curve & Drawdown (%)", template="plotly_white", height=520, legend=dict(orientation="h", y=1.08))
     fig.update_yaxes(title_text="Equity ($)", row=1, col=1)
     fig.update_yaxes(title_text="Drawdown (%)", row=2, col=1)
+    return fig
+
+
+def build_random_entry_chart(benchmarks: dict[str, Any] | None) -> go.Figure | None:
+    re_data = (benchmarks or {}).get("random_entry")
+    if not re_data:
+        return None
+    specs = [
+        ("per_sim_sharpe", "sharpe", "Sharpe Ratio", "#2ca02c"),
+        ("per_sim_net_profit", "net_profit", "Net Profit ($)", "#1f77b4"),
+        ("per_sim_profit_factor", "profit_factor", "Profit Factor", "#9467bd"),
+    ]
+    fig = make_subplots(
+        rows=1,
+        cols=3,
+        subplot_titles=[
+            f"{title} (Beat {(re_data.get(key) or {}).get('percentile', 0.0):.0f}%)"
+            for _, key, title, _ in specs
+        ],
+        horizontal_spacing=0.08,
+    )
+    for idx, (arr_key, sum_key, title, color) in enumerate(specs):
+        col = idx + 1
+        vals = re_data.get(arr_key) or []
+        summary = re_data.get(sum_key) or {}
+        real_val = float(summary.get("real", 0.0))
+        if vals:
+            fig.add_trace(
+                go.Histogram(x=vals, nbinsx=25, marker_color=color, opacity=0.75, name=f"Random {title}", showlegend=False),
+                row=1,
+                col=col,
+            )
+            fig.add_vline(
+                x=real_val,
+                line_dash="dash",
+                line_color="#d62728",
+                line_width=2.5,
+                row=1,
+                col=col,
+            )
+    sims = int(re_data.get("simulations", 0))
+    tl = int(re_data.get("target_long_trades", 0))
+    ts = int(re_data.get("target_short_trades", 0))
+    fig.update_layout(
+        title=f"Random Entry Benchmark ({sims} sims, same Risk & Session, target {tl}L/{ts}S; red = Real Strategy)",
+        template="plotly_white",
+        height=380,
+        margin=dict(t=80, b=50),
+        showlegend=False,
+    )
     return fig
 
 

@@ -1234,3 +1234,68 @@ def test_sensitivity_six_metrics_and_global_summary_ranking_metric():
     assert ">3.45<" in html_str
     assert ">-2.70<" in html_str
     assert ">88%<" in html_str
+
+
+def test_benchmarks_buy_hold_random_entry_and_dsr():
+    from helixquant import engine
+    from helixquant.config import BenchmarksModel, DataConfig, RunConfig
+    from helixquant.reporting import build_html_report
+
+    rc = RunConfig(
+        data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"),
+        benchmarks=BenchmarksModel(enabled=True, random_entry_simulations=20, seed="random"),
+    ).resolve_seeds()
+    assert isinstance(rc.benchmarks.seed, int) and rc.benchmarks.seed > 0
+
+    genome = {
+        "direction": "LongOnly",
+        "entry_long": {"Cmp": {"left": {"indicator": "Close", "params": [], "shift": 0}, "op": "Gt", "right": {"Series": {"indicator": "SMA", "params": [20.0], "shift": 0}}}},
+        "risk": {"stop_loss": {"Ticks": 40}, "take_profit": {"Ticks": 80}},
+        "session": {"entry_start_min": 570, "entry_end_min": 945, "eod_flat_min": 960, "allowed_days_mask": 31},
+    }
+    bt_cfg = {
+        "instrument": {"symbol": "MNQ", "tick_size": 0.25, "point_value": 2.0, "commission_per_side": 0.95, "slippage_ticks": 1},
+        "initial_capital": 25000.0,
+        "contracts": 1,
+        "warmup_bars": 60,
+        "record_trades": True,
+        "record_equity": True,
+    }
+    csv_path = str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")
+    bt = engine.run_backtest(csv_path, genome, bt_cfg, start_idx=0, end_idx=4000)
+    bench = engine.run_benchmarks(
+        csv_path,
+        genome,
+        bt_cfg,
+        {"random_entry_simulations": 25, "seed": 42, "total_evaluations": 1000},
+        start_idx=0,
+        end_idx=4000,
+    )
+    assert bench["buy_and_hold"] is not None
+    assert bench["dsr"] is not None
+    assert bench["random_entry"]["simulations"] == 25
+
+    html_str = build_html_report(
+        summary={"experiment_name": "bench_html"},
+        best_genome=genome,
+        top_strategies=[
+            {
+                "rank": 1,
+                "fitness": 0.5,
+                "genome": genome,
+                "train_metrics": bt["metrics"],
+                "split_bundles": {
+                    "train": {
+                        "metrics": bt["metrics"],
+                        "equity_segments": [("IS (Train)", bt["equity_curve"], "#1f77b4")],
+                        "trades": bt["trades"],
+                        "benchmarks": bench,
+                    }
+                },
+            }
+        ],
+        include_plotlyjs=False,
+    )
+    assert "Deflated Sharpe (DSR)" in html_str
+    assert "Buy &amp; Hold Net" in html_str
+    assert "Random Entry Benchmark" in html_str

@@ -19,6 +19,7 @@ from helixquant.reporting.charts import (
     build_monte_carlo_chart,
     build_monthly_heatmap,
     build_pareto_chart,
+    build_random_entry_chart,
     build_sensitivity_chart,
     build_synthetic_bank_comparison_chart,
     build_synthetic_validation_chart,
@@ -430,6 +431,38 @@ def _synthetic_validation_table_html(synth_val: dict[str, Any] | None) -> str:
     )
 
 
+def _benchmarks_summary_html(benchmarks: dict[str, Any] | None) -> str:
+    if not benchmarks:
+        return ""
+    cards: list[tuple[str, str]] = []
+    dsr = benchmarks.get("dsr")
+    if dsr:
+        cards.append(("Deflated Sharpe (DSR)", f"{float(dsr.get('dsr_pct', 0.0)):.1f}%"))
+        cards.append(("Probabilistic Sharpe (PSR)", f"{float(dsr.get('psr_pct', 0.0)):.1f}%"))
+        if dsr.get("psr_vs_bh_pct") is not None:
+            cards.append(("PSR vs Buy &amp; Hold", f"{float(dsr['psr_vs_bh_pct']):.1f}%"))
+        cards.append(("Trials / SR0 (Ann.)", f"{int(dsr.get('total_evaluations', 1)):,} / {float(dsr.get('sr_zero_threshold_annualized', 0.0)):.2f}"))
+    bh = benchmarks.get("buy_and_hold")
+    if bh:
+        bhm = bh.get("metrics") or {}
+        cards.append(("Buy &amp; Hold Net", f"${float(bhm.get('net_profit', 0.0)):,.2f}"))
+        cards.append(("Buy &amp; Hold Sharpe / DD%", f"{float(bhm.get('sharpe', 0.0)):.2f} / {float(bhm.get('max_drawdown_pct', 0.0)):.1f}%"))
+        cards.append(("Strategy Exposure", f"{float(bh.get('strategy_exposure_pct', 0.0)):.1f}%"))
+    re_data = benchmarks.get("random_entry")
+    if re_data:
+        re_sr = re_data.get("sharpe") or {}
+        re_np = re_data.get("net_profit") or {}
+        cards.append(("vs Random Entry (Sharpe)", f"Beat {float(re_sr.get('percentile', 0.0)):.0f}% (p={float(re_sr.get('p_value', 1.0)):.3f})"))
+        cards.append(("vs Random Entry (Net $)", f"Beat {float(re_np.get('percentile', 0.0)):.0f}% (p={float(re_np.get('p_value', 1.0)):.3f})"))
+    if not cards:
+        return ""
+    cards_html = "".join(
+        f'<div class="kpi"><div class="kpi-label">{label}</div><div class="kpi-val">{val}</div></div>'
+        for label, val in cards
+    )
+    return f'<div class="panel"><h3>Benchmarks &amp; Anti-Overfitting (DSR / Buy &amp; Hold / Random Entry)</h3><div class="kpi-grid">{cards_html}</div></div>'
+
+
 def _render_split_analysis_html(
     splits_metrics: list[tuple[str, dict[str, Any] | None]],
     initial_capital: float,
@@ -440,6 +473,7 @@ def _render_split_analysis_html(
     synthetic_validation: dict[str, Any] | None,
     include_plotlyjs: bool | str,
     plotly_state: dict[str, bool],
+    benchmarks: dict[str, Any] | None = None,
 ) -> str:
     metrics_blocks = [
         _metric_cards_html(m, label)
@@ -447,11 +481,13 @@ def _render_split_analysis_html(
         if m
     ]
     metrics_panel = f'<div class="panel">{"".join(metrics_blocks)}</div>' if metrics_blocks else ""
+    bench_panel = _benchmarks_summary_html(benchmarks)
     dir_table_html = _direction_table_html(trades or [], initial_capital=initial_capital)
 
     figs: list[go.Figure] = []
     if equity_segments:
-        figs.append(build_equity_drawdown_chart(equity_segments))
+        bh_curve = ((benchmarks or {}).get("buy_and_hold") or {}).get("equity_curve")
+        figs.append(build_equity_drawdown_chart(equity_segments, bh_curve=bh_curve))
     if trades:
         for maybe in (
             build_long_short_equity_chart(trades),
@@ -468,6 +504,10 @@ def _render_split_analysis_html(
         sf = build_sensitivity_chart(sensitivity)
         if sf is not None:
             figs.append(sf)
+    if benchmarks:
+        rf = build_random_entry_chart(benchmarks)
+        if rf is not None:
+            figs.append(rf)
     if synthetic_validation:
         svf = build_synthetic_validation_chart(synthetic_validation)
         if svf is not None:
@@ -476,7 +516,7 @@ def _render_split_analysis_html(
     charts_html = _render_figs_html(figs, include_plotlyjs, plotly_state)
     synth_table_html = _synthetic_validation_table_html(synthetic_validation)
     extreme_html = _extreme_trades_html(trades or [])
-    return metrics_panel + dir_table_html + synth_table_html + charts_html + extreme_html
+    return metrics_panel + bench_panel + dir_table_html + synth_table_html + charts_html + extreme_html
 
 
 def _render_strategy_section_html(
@@ -495,6 +535,7 @@ def _render_strategy_section_html(
     split_bundles: dict[str, Any] | None = None,
     show_oos: bool = False,
     strat_uid: str = "main",
+    benchmarks: dict[str, Any] | None = None,
 ) -> str:
     risk = genome.get("risk", {})
     sess = genome.get("session", {})
@@ -544,6 +585,7 @@ def _render_strategy_section_html(
                 synthetic_validation=bundle.get("synthetic_validation"),
                 include_plotlyjs=include_plotlyjs,
                 plotly_state=plotly_state,
+                benchmarks=bundle.get("benchmarks"),
             )
             sub_panels.append(f'<div id="{sub_id}" class="subtab-panel{active_cls}">{sub_body}</div>')
 
@@ -565,6 +607,7 @@ def _render_strategy_section_html(
         synthetic_validation=synthetic_validation,
         include_plotlyjs=include_plotlyjs,
         plotly_state=plotly_state,
+        benchmarks=benchmarks,
     )
     return rules_html + legacy_body
 
@@ -675,6 +718,7 @@ def build_html_report(
                 split_bundles=s.get("split_bundles"),
                 show_oos=resolved_show_oos,
                 strat_uid=f"s{rank}",
+                benchmarks=s.get("benchmarks"),
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
 

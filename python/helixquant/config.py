@@ -415,6 +415,22 @@ class SensitivityModel(BaseModel):
     perturbation_pcts: list[float] = Field(default_factory=lambda: [-0.2, -0.1, 0.1, 0.2])
 
 
+class BenchmarksModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = True
+    random_entry_simulations: int = Field(default=200, ge=10, le=5000)
+    include_buy_and_hold: bool = True
+    include_random_entry: bool = True
+    include_dsr: bool = True
+    seed: int | None = 42
+
+    @field_validator("seed", mode="before")
+    @classmethod
+    def _validate_seed(cls, v: Any) -> int | None:
+        return parse_seed_value(v)
+
+
 class SyntheticFilterModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -634,6 +650,7 @@ class RunConfig(BaseModel):
     walk_forward: WalkForwardModel = Field(default_factory=WalkForwardModel)
     monte_carlo: MonteCarloModel = Field(default_factory=MonteCarloModel)
     sensitivity: SensitivityModel = Field(default_factory=SensitivityModel)
+    benchmarks: BenchmarksModel = Field(default_factory=BenchmarksModel)
     top_n_strategies: int = Field(default=5, ge=1, le=50)
     top_n_dedup_rules: bool = True
     top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)
@@ -703,6 +720,8 @@ class RunConfig(BaseModel):
             resolved.evolution.seed = generate_random_seed()
         if resolved.monte_carlo.seed is None:
             resolved.monte_carlo.seed = generate_random_seed()
+        if resolved.benchmarks.seed is None:
+            resolved.benchmarks.seed = generate_random_seed()
         return resolved
 
     def resolve_instrument(self, instruments_yaml: Path | None = None) -> InstrumentConfig:

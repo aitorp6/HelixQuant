@@ -129,6 +129,27 @@ def run_sensitivity(
     return json.loads(raw)
 
 
+def run_benchmarks(
+    csv_path: str,
+    genome: dict[str, Any],
+    backtest_cfg: dict[str, Any],
+    bench_cfg: dict[str, Any],
+    start_idx: int | None = None,
+    end_idx: int | None = None,
+    symbol: str | None = None,
+) -> dict[str, Any]:
+    raw = _engine.run_benchmarks(
+        str(csv_path),
+        json.dumps(genome),
+        json.dumps(backtest_cfg),
+        json.dumps(bench_cfg),
+        start_idx,
+        end_idx,
+        symbol,
+    )
+    return json.loads(raw)
+
+
 def generate_synthetic_bank(
     csv_path: str,
     output_path: str,

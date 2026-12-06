@@ -104,22 +104,6 @@ pub fn run_backtest(
     genome: &StrategyGenome,
     config: &BacktestConfig,
 ) -> Result<BacktestResult> {
-    let n = data.len();
-    let total_days = data.day_index.last().map(|&d| d as usize + 1).unwrap_or(0);
-    let mut daily_equities = vec![config.initial_capital; total_days];
-    let mut daily_timestamps = vec![0i64; total_days];
-    let mut accum = TradeStatsAccum::new();
-    let mut trades = if config.record_trades { Vec::with_capacity(256) } else { Vec::new() };
-    let mut equity_curve = if config.record_equity { Vec::with_capacity(total_days) } else { Vec::new() };
-
-    if n < 3 {
-        return Ok(BacktestResult {
-            metrics: compute_metrics(config.initial_capital, &accum, &daily_equities),
-            trades,
-            equity_curve,
-        });
-    }
-
     let allow_long = matches!(
         genome.direction,
         TradeDirection::LongOnly | TradeDirection::LongShort | TradeDirection::LongShortSymmetric
@@ -155,6 +139,46 @@ pub fn run_backtest(
         Some(e) => Some(eval_bool_expr(e, data, cache, registry)?),
         None => None,
     };
+
+    run_backtest_with_signals(
+        data,
+        cache,
+        registry,
+        genome,
+        config,
+        entry_long_bits,
+        entry_short_bits,
+        exit_long_bits,
+        exit_short_bits,
+    )
+}
+
+pub fn run_backtest_with_signals(
+    data: &MarketData,
+    cache: &IndicatorCache,
+    registry: &IndicatorRegistry,
+    genome: &StrategyGenome,
+    config: &BacktestConfig,
+    entry_long_bits: Option<BitSeries>,
+    entry_short_bits: Option<BitSeries>,
+    exit_long_bits: Option<BitSeries>,
+    exit_short_bits: Option<BitSeries>,
+) -> Result<BacktestResult> {
+    let n = data.len();
+    let total_days = data.day_index.last().map(|&d| d as usize + 1).unwrap_or(0);
+    let mut daily_equities = vec![config.initial_capital; total_days];
+    let mut daily_timestamps = vec![0i64; total_days];
+    let mut accum = TradeStatsAccum::new();
+    let mut trades = if config.record_trades { Vec::with_capacity(256) } else { Vec::new() };
+    let mut equity_curve = if config.record_equity { Vec::with_capacity(total_days) } else { Vec::new() };
+
+    if n < 3 {
+        return Ok(BacktestResult {
+            metrics: compute_metrics(config.initial_capital, &accum, &daily_equities),
+            trades,
+            equity_curve,
+        });
+    }
 
     let sl_atr = resolve_atr_series(&genome.risk.stop_loss, data, cache, registry)?;
     let tp_atr = resolve_atr_series(&genome.risk.take_profit, data, cache, registry)?;

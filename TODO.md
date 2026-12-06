@@ -53,11 +53,11 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - Add per-fold IS vs. OOS summary table, `WFE` KPI card, fold-by-fold tabs/charts, `report_payload.json` persistence, automatic `exports/`, and per-generation progress updates.
 - [ ] **Walk-Forward Matrix:** Grid evaluation across multiple `(n_splits, train_ratio)` combinations plus side-by-side Rolling vs. Anchored comparison.
 - [ ] **Cross-Market & Cross-Timeframe Validation:** Automatically re-test top evolved strategies on correlated instruments (e.g., `MNQ` → `MES`, `NQ`, `ES`) or adjacent timeframes (`5m` ↔ `15m`) to reject curve-fitted rules.
-- [ ] **Multiple-Testing & Overfitting Statistics:**
-  - **Deflated Sharpe Ratio (DSR)** and **Probabilistic Sharpe Ratio (PSR)** adjusted for `total_evaluations`.
-  - **Combinatorial Purged Cross-Validation (CPCV)** and **Probability of Backtest Overfitting (PBO)**.
-  - **Random-Entry & Noise-Bar Benchmarks:** Compare evolved strategies against random entries using the same SL/TP/session structure and shuffled-return synthetic bars.
-  - **Buy & Hold (Risk-Adjusted) & Directional Random-Entry Benchmarks:** Overlay Buy & Hold Sharpe/Calmar/Return-on-Exposure in reports for Long/All strategies (with optional soft fitness penalty), and benchmark ShortOnly strategies against same-direction random entries (same SL/TP/session/trade count) rather than Sell & Hold.
+- [x] **Multiple-Testing & Overfitting Statistics (DSR / PSR & Benchmarks):**
+  - [x] **Deflated Sharpe Ratio (DSR)** and **Probabilistic Sharpe Ratio (PSR)** adjusted for `total_evaluations`.
+  - [ ] **Combinatorial Purged Cross-Validation (CPCV)** and **Probability of Backtest Overfitting (PBO)**.
+  - [x] **Random-Entry & Noise-Bar Benchmarks:** Compare evolved strategies against random entries using the same SL/TP/session structure (`benchmarks.random_entry_simulations` in Rust/`rayon`).
+  - [x] **Buy & Hold (Risk-Adjusted) & Directional Random-Entry Benchmarks:** Overlay Buy & Hold equity/Sharpe/Calmar/Return-on-Exposure in reports and benchmark Long/Short/All strategies against same-direction random entries.
 - [x] **Synthetic Market Data Generator & Multi-Period Validation (Rust):**
   - [x] **Rust Core Generator (`crates/genetic_core/src/data/synthetic.rs`):** Adapted to `MarketData` with `SwapMode::Any` and `SwapMode::SameTimeOfDay` (swapping OHLC + `volume` within matching `minutes_of_day`), exact `tick_size` rounding, KS/ACF/ACF² statistical validation, and parallel `rayon` generation.
   - [x] **Step 1 — Compact Binary Persistence (`.hqsynth`) & PyO3 Evaluator:** Save/load synthetic curve banks in a single compact binary `.hqsynth` file (JSON header + contiguous binary `O/H/L/C/V` arrays sharing timestamps/session metadata with the source CSV, plus optional `--export-csv` to dump individual curves) and expose parallel `generate_synthetic_datasets` / `evaluate_on_synthetics` (IS/Val/Test slices) via `genetic_py` and `engine.py`.

@@ -11,6 +11,7 @@ use genetic_core::data::MarketData;
 use genetic_core::evolution::engine::{EvolutionConfig, EvolutionEngine};
 use genetic_core::genome::ast::StrategyGenome;
 use genetic_core::indicators::{IndicatorCache, IndicatorRegistry};
+use genetic_core::validation::benchmarks::{run_benchmarks as core_benchmarks, BenchmarkConfig};
 use genetic_core::validation::monte_carlo::{run_monte_carlo as core_monte_carlo, MonteCarloConfig};
 use genetic_core::validation::sensitivity::{run_sensitivity as core_sensitivity, SensitivityConfig};
 use genetic_core::validation::walk_forward::{run_walk_forward as core_walk_forward, WalkForwardConfig};
@@ -407,6 +408,38 @@ fn evaluate_batch_on_synthetic_bank(
     Ok(json_res)
 }
 
+#[pyfunction]
+#[pyo3(signature = (csv_path, genome_json, backtest_cfg_json, bench_cfg_json, start_idx=None, end_idx=None, symbol=None))]
+fn run_benchmarks(
+    py: Python<'_>,
+    csv_path: &str,
+    genome_json: &str,
+    backtest_cfg_json: &str,
+    bench_cfg_json: &str,
+    start_idx: Option<usize>,
+    end_idx: Option<usize>,
+    symbol: Option<&str>,
+) -> PyResult<String> {
+    let genome: StrategyGenome =
+        serde_json::from_str(genome_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let bt_cfg: BacktestConfig =
+        serde_json::from_str(backtest_cfg_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let bench_cfg: BenchmarkConfig =
+        serde_json::from_str(bench_cfg_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    let csv_owned = csv_path.to_string();
+    let sym_owned = symbol.map(|s| s.to_string());
+
+    let json_res = py.allow_threads(move || {
+        let md = load_sliced(&csv_owned, sym_owned.as_deref(), start_idx, end_idx)?;
+        let reg = IndicatorRegistry::with_builtins();
+        let cache = IndicatorCache::new();
+        let res = core_benchmarks(&md, &cache, &reg, &genome, &bt_cfg, &bench_cfg)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        serde_json::to_string(&res).map_err(|e| PyRuntimeError::new_err(e.to_string()))
+    })?;
+    Ok(json_res)
+}
+
 #[pymodule]
 fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(list_indicators, m)?)?;
@@ -417,6 +450,7 @@ fn _engine(m: &Bound<'_, PyModule>) -> PyResult<()> {
     m.add_function(wrap_pyfunction!(run_walk_forward, m)?)?;
     m.add_function(wrap_pyfunction!(run_monte_carlo, m)?)?;
     m.add_function(wrap_pyfunction!(run_sensitivity, m)?)?;
+    m.add_function(wrap_pyfunction!(run_benchmarks, m)?)?;
     m.add_function(wrap_pyfunction!(generate_synthetic_bank, m)?)?;
     m.add_function(wrap_pyfunction!(inspect_synthetic_bank, m)?)?;
     m.add_function(wrap_pyfunction!(compare_synthetic_bank, m)?)?;

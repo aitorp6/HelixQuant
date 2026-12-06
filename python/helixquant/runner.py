@@ -618,12 +618,26 @@ def run_experiment(
                 if cfg.sensitivity.enabled
                 else None
             )
+            bench_split = None
+            if cfg.benchmarks.enabled:
+                bench_cfg_dict = cfg.benchmarks.model_dump()
+                bench_cfg_dict["total_evaluations"] = total_evaluations if seg_label == "IS (Train)" else 1
+                bench_split = engine.run_benchmarks(
+                    cfg.data.csv_path,
+                    genome,
+                    bt_record_cfg,
+                    bench_cfg_dict,
+                    s_idx,
+                    e_idx,
+                    cfg.data.symbol,
+                )
             return {
                 "metrics": bt_res["metrics"],
                 "equity_segments": [(seg_label, bt_res["equity_curve"], seg_color)],
                 "trades": trades_split,
                 "monte_carlo": mc_split,
                 "sensitivity": sens_split,
+                "benchmarks": bench_split,
                 "synthetic_validation": (
                     {"bank_path": synth_bank_path, "periods": {seg_label: synth_entry}}
                     if synth_entry is not None
@@ -648,6 +662,7 @@ def run_experiment(
         primary_bundle = split_bundles["train"]
         mc_res = primary_bundle["monte_carlo"]
         sens_res = primary_bundle["sensitivity"]
+        bench_res = primary_bundle["benchmarks"]
 
         _save_json(
             strat_dir / "metrics.json",
@@ -665,6 +680,8 @@ def run_experiment(
             _save_json(strat_dir / "monte_carlo.json", mc_res)
         if sens_res is not None:
             _save_json(strat_dir / "sensitivity.json", sens_res)
+        if bench_res is not None:
+            _save_json(strat_dir / "benchmarks.json", bench_res)
 
         rank_strategy_name = sanitize_strategy_identifier(f"{run_dir.name}_rank_{rank_idx:02d}")
         rank_export_meta = {
@@ -727,6 +744,7 @@ def run_experiment(
                 "research_trades": research_trades,
                 "monte_carlo": mc_res,
                 "sensitivity": sens_res,
+                "benchmarks": bench_res,
                 "synthetic_validation": synth_val_res,
                 "synthetic_summary": synth_summary,
                 "split_bundles": split_bundles,
