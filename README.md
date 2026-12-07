@@ -152,6 +152,9 @@ helixquant inspect data/MNQ_15min_2024_2026_sample.csv
 
 # Strictly validate a YAML config (schema, indicators, metrics, paths) before running
 helixquant validate configs/mnq_15m_quick.yaml
+
+# Generate a visual, self-contained HTML explainer of any YAML config
+helixquant explain configs/mnq_15m_islands.yaml -o config_explained.html
 ```
 
 ### 2. Run a full genetic evolution experiment

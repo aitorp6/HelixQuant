@@ -1394,3 +1394,21 @@ def test_live_metrics_formatting_and_history_best_metrics():
         ["fitness", "net_profit", "profit_factor", "equity_r2", "max_drawdown_pct", "win_rate", "monthly_win_rate", "avg_nodes", "fresh_blood", "trades"],
     )
     assert custom_desc == "Gen 5/20 | Fit=1.234 | Net=$4,200 | PF=1.85 | R2=0.94 | DD=6.4% | WR=55.0% | MoWR=75.0% | Nodes=7.2 | FB=3 | Trades=48"
+
+
+def test_cli_explain_generates_visual_config_html(tmp_path):
+    runner = CliRunner()
+    out_html = tmp_path / "explained.html"
+    res = runner.invoke(
+        app,
+        ["explain", str(ROOT / "configs" / "mnq_15m_islands.yaml"), "-o", str(out_html)],
+    )
+    assert res.exit_code == 0, res.stdout
+    assert out_html.is_file()
+    content = out_html.read_text(encoding="utf-8")
+    assert "HelixQuant Configuration Visual Guide" in content
+    assert "1. Instrument, Capital" in content
+    assert "4. Evolution, Islands &amp; Indicator Domains" in content
+    assert "6. Automated Configuration Diagnostics" in content
+    assert "Active Series by Semantic Domain" in content
+    assert "Scalar Fitness Weights" in content or "NSGA-II Objective" in content

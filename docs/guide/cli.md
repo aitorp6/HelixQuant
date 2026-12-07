@@ -24,6 +24,22 @@ helixquant validate configs/mnq_15m_quick.yaml
 
 ---
 
+## `helixquant explain`
+
+Generates a self-contained visual HTML explainer for any YAML configuration (dataset splits, 24h session timeline, SL/TP conversion to points & USD, island topology diagram, indicator domain breakdown, fitness weights, anti-overfitting filters, and automated configuration diagnostics).
+
+```bash
+helixquant explain CONFIG_PATH [--output OUT.html] [--skip-csv]
+```
+
+**Example:**
+
+```bash
+helixquant explain configs/mnq_15m_islands.yaml -o mnq_islands_explained.html
+```
+
+---
+
 ## `helixquant runs`
 
 Lists completed experiments in `runs/` with their OOS Net Profit, Sharpe, Profit Factor, Max Drawdown %, trade count, and resolved evolution seed.

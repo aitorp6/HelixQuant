@@ -153,6 +153,36 @@ def validate(
 
 
 @app.command()
+def explain(
+    config: Path = typer.Argument(..., help="Path to YAML configuration file"),
+    output: Path | None = typer.Option(
+        None,
+        "--output",
+        "-o",
+        help="Output HTML path (defaults to <config_stem>_explained.html alongside config).",
+    ),
+    skip_csv: bool = typer.Option(
+        False,
+        "--skip-csv",
+        help="Skip CSV inspection (generate HTML from YAML schema only).",
+    ),
+) -> None:
+    """Generate a visual, self-contained HTML explainer for a YAML configuration."""
+    from helixquant.reporting.config_explainer import build_config_explanation_html
+
+    cfg, meta = _load_and_validate_or_exit(config, check_csv=not skip_csv)
+    out_path = output or config.with_name(f"{config.stem}_explained.html")
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    html_str = build_config_explanation_html(
+        cfg,
+        config_path=config,
+        csv_info=meta.get("csv_info"),
+    )
+    out_path.write_text(html_str, encoding="utf-8")
+    console.print(f"[green]Config explanation generated:[/green] {out_path}")
+
+
+@app.command()
 def runs(
     runs_dir: Path = typer.Option(Path("runs"), "--dir", "-d", help="Base experiments directory"),
     limit: int = typer.Option(20, "--limit", "-n", help="Maximum experiments to display"),
