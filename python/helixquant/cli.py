@@ -598,50 +598,6 @@ def run(
             res_table.add_row(*row_vals)
         console.print(res_table)
 
-        has_val = any(r.get("val_metrics") for r in strat_rows)
-        has_dsr = any((r.get("robustness") or {}).get("dsr_pct") is not None for r in strat_rows)
-        has_mc = any((r.get("robustness") or {}).get("mc_p50_net") is not None for r in strat_rows)
-        if has_val or has_dsr or has_mc:
-            val_table = Table(title=f"Top {len(strat_rows)} Validation & Robustness")
-            val_table.add_column("#", justify="right")
-            if has_val:
-                val_table.add_column("Val Net", justify="right")
-                val_table.add_column("Val Sharpe", justify="right")
-                val_table.add_column("Val PF", justify="right")
-                val_table.add_column("Val WR%", justify="right")
-                val_table.add_column("Val DD%", justify="right")
-                val_table.add_column("Val Trades", justify="right")
-            if has_dsr:
-                val_table.add_column("PSR", justify="right")
-                val_table.add_column("DSR", justify="right")
-            if has_mc:
-                val_table.add_column("MC P50 Net", justify="right")
-                val_table.add_column("MC P(Ruin)", justify="right")
-            for r in strat_rows:
-                row_v = [f"#{r.get('rank', '')}"]
-                if has_val:
-                    vm = r.get("val_metrics") or {}
-                    if vm:
-                        row_v.extend([
-                            f"${float(vm.get('net_profit', 0.0)):,.0f}",
-                            f"{float(vm.get('sharpe', 0.0)):.2f}",
-                            f"{float(vm.get('profit_factor', 0.0)):.2f}",
-                            f"{float(vm.get('win_rate', 0.0)) * 100.0:.1f}%",
-                            f"{float(vm.get('max_drawdown_pct', 0.0)):.1f}%",
-                            str(int(vm.get("total_trades", 0))),
-                        ])
-                    else:
-                        row_v.extend(["-", "-", "-", "-", "-", "-"])
-                rb = r.get("robustness") or {}
-                if has_dsr:
-                    row_v.append(f"{float(rb['psr_pct']):.1f}%" if rb.get("psr_pct") is not None else "-")
-                    row_v.append(f"{float(rb['dsr_pct']):.1f}%" if rb.get("dsr_pct") is not None else "-")
-                if has_mc:
-                    row_v.append(f"${float(rb['mc_p50_net']):,.0f}" if rb.get("mc_p50_net") is not None else "-")
-                    row_v.append(f"{float(rb['mc_prob_ruin_pct']):.1f}%" if rb.get("mc_prob_ruin_pct") is not None else "-")
-                val_table.add_row(*row_v)
-            console.print(val_table)
-
     if cfg.test.enabled and cfg.test.show_in_report:
         console.print_json(data={"test_metrics": summary.get("test_metrics")})
     elif cfg.test.enabled:
