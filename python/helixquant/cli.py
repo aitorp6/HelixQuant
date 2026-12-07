@@ -536,7 +536,12 @@ def run(
     console.print(f"[green]Experiment completed:[/green] {run_dir} ({elapsed_s:.2f}s)")
     console.print(f"HTML Report: {run_dir / 'report.html'}")
     seeds_tried = summary.get("seeds_tried") or []
-    console.print(f"[cyan]Seeds used:[/cyan] {len(seeds_tried) or 1}")
+    total_evals = int(summary.get("total_evaluations", 0))
+    evals_per_sec = total_evals / elapsed_s if elapsed_s > 0 else 0.0
+    console.print(
+        f"[cyan]Evaluations:[/cyan] {total_evals:,} ({evals_per_sec:,.0f} evals/s) | "
+        f"[cyan]Seeds used:[/cyan] {len(seeds_tried) or 1}"
+    )
     if summary.get("synthetic_fallback_used"):
         console.print(
             f"[yellow]Warning: 0 candidates passed all strict synthetic filters across "
@@ -546,20 +551,24 @@ def run(
     if strat_rows:
         has_synth = any(r.get("synthetic_summary") for r in strat_rows)
         res_table = Table(title=f"Top {len(strat_rows)} Strategies (In-Sample Summary)")
-        res_table.add_column("Rank", justify="right")
+        res_table.add_column("#", justify="right")
         res_table.add_column("Island")
-        res_table.add_column("Train Fit", justify="right")
-        res_table.add_column("Train Net", justify="right")
-        res_table.add_column("Train Sharpe", justify="right")
-        res_table.add_column("Train PF", justify="right")
-        res_table.add_column("Train DD%", justify="right")
-        res_table.add_column("Train Trades", justify="right")
+        res_table.add_column("Fit", justify="right")
+        res_table.add_column("Net", justify="right")
+        res_table.add_column("Sharpe", justify="right")
+        res_table.add_column("PF", justify="right")
+        res_table.add_column("R2", justify="right")
+        res_table.add_column("WR%", justify="right")
+        res_table.add_column("DD%", justify="right")
+        res_table.add_column("Trades", justify="right")
+        res_table.add_column("Nodes", justify="right")
         if has_synth:
-            res_table.add_column("IS Synth Mean", justify="right")
-            res_table.add_column("IS Synth Z", justify="right")
-            res_table.add_column("IS Synth %+", justify="right")
+            res_table.add_column("Synth Mean", justify="right")
+            res_table.add_column("Synth Z", justify="right")
+            res_table.add_column("Synth %+", justify="right")
         for r in strat_rows:
             tr = r.get("train_metrics") or {}
+            nc = r.get("node_count")
             row_vals = [
                 f"#{r.get('rank', '')}",
                 str(r.get("island_name") or "-"),
@@ -567,8 +576,11 @@ def run(
                 f"${float(tr.get('net_profit', 0.0)):,.0f}",
                 f"{float(tr.get('sharpe', 0.0)):.2f}",
                 f"{float(tr.get('profit_factor', 0.0)):.2f}",
-                f"{float(tr.get('max_drawdown_pct', 0.0)):.2f}%",
+                f"{float(tr.get('equity_r2', 0.0)):.2f}",
+                f"{float(tr.get('win_rate', 0.0)) * 100.0:.1f}%",
+                f"{float(tr.get('max_drawdown_pct', 0.0)):.1f}%",
                 f"{int(tr.get('total_trades', 0))} ({int(tr.get('long_trades', 0))}L/{int(tr.get('short_trades', 0))}S)",
+                str(int(nc)) if nc is not None else "-",
             ]
             if has_synth:
                 ss = r.get("synthetic_summary") or {}
@@ -585,6 +597,50 @@ def run(
                     row_vals.extend(["-", "-", "-"])
             res_table.add_row(*row_vals)
         console.print(res_table)
+
+        has_val = any(r.get("val_metrics") for r in strat_rows)
+        has_dsr = any((r.get("robustness") or {}).get("dsr_pct") is not None for r in strat_rows)
+        has_mc = any((r.get("robustness") or {}).get("mc_p50_net") is not None for r in strat_rows)
+        if has_val or has_dsr or has_mc:
+            val_table = Table(title=f"Top {len(strat_rows)} Validation & Robustness")
+            val_table.add_column("#", justify="right")
+            if has_val:
+                val_table.add_column("Val Net", justify="right")
+                val_table.add_column("Val Sharpe", justify="right")
+                val_table.add_column("Val PF", justify="right")
+                val_table.add_column("Val WR%", justify="right")
+                val_table.add_column("Val DD%", justify="right")
+                val_table.add_column("Val Trades", justify="right")
+            if has_dsr:
+                val_table.add_column("PSR", justify="right")
+                val_table.add_column("DSR", justify="right")
+            if has_mc:
+                val_table.add_column("MC P50 Net", justify="right")
+                val_table.add_column("MC P(Ruin)", justify="right")
+            for r in strat_rows:
+                row_v = [f"#{r.get('rank', '')}"]
+                if has_val:
+                    vm = r.get("val_metrics") or {}
+                    if vm:
+                        row_v.extend([
+                            f"${float(vm.get('net_profit', 0.0)):,.0f}",
+                            f"{float(vm.get('sharpe', 0.0)):.2f}",
+                            f"{float(vm.get('profit_factor', 0.0)):.2f}",
+                            f"{float(vm.get('win_rate', 0.0)) * 100.0:.1f}%",
+                            f"{float(vm.get('max_drawdown_pct', 0.0)):.1f}%",
+                            str(int(vm.get("total_trades", 0))),
+                        ])
+                    else:
+                        row_v.extend(["-", "-", "-", "-", "-", "-"])
+                rb = r.get("robustness") or {}
+                if has_dsr:
+                    row_v.append(f"{float(rb['psr_pct']):.1f}%" if rb.get("psr_pct") is not None else "-")
+                    row_v.append(f"{float(rb['dsr_pct']):.1f}%" if rb.get("dsr_pct") is not None else "-")
+                if has_mc:
+                    row_v.append(f"${float(rb['mc_p50_net']):,.0f}" if rb.get("mc_p50_net") is not None else "-")
+                    row_v.append(f"{float(rb['mc_prob_ruin_pct']):.1f}%" if rb.get("mc_prob_ruin_pct") is not None else "-")
+                val_table.add_row(*row_v)
+            console.print(val_table)
 
     if cfg.test.enabled and cfg.test.show_in_report:
         console.print_json(data={"test_metrics": summary.get("test_metrics")})

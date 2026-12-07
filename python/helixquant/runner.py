@@ -753,15 +753,34 @@ def run_experiment(
                 "split_bundles": split_bundles,
             }
         )
+        train_bench = (split_bundles.get("train") or {}).get("benchmarks") or {}
+        train_dsr = train_bench.get("dsr") or {}
+        train_mc = (split_bundles.get("train") or {}).get("monte_carlo") or mc_res or {}
+        robustness_summary = {
+            "psr_pct": train_dsr.get("psr_pct"),
+            "dsr_pct": train_dsr.get("dsr_pct"),
+            "mc_p50_net": (
+                float(train_mc["final_equity_p50"]) - cfg.backtest.initial_capital
+                if "final_equity_p50" in train_mc
+                else None
+            ),
+            "mc_prob_ruin_pct": (
+                float(train_mc["prob_ruin"]) * 100.0
+                if "prob_ruin" in train_mc
+                else None
+            ),
+        }
         strategies_summary.append(
             {
                 "rank": rank_idx,
                 "island_name": entry.get("island_name"),
                 "fitness": entry.get("fitness", 0.0),
+                "node_count": entry.get("node_count"),
                 "train_metrics": train_bt["metrics"],
                 "val_metrics": val_bt["metrics"] if val_bt else None,
                 "test_metrics": test_bt["metrics"] if test_bt is not None else None,
                 "synthetic_summary": synth_summary,
+                "robustness": robustness_summary,
             }
         )
 
