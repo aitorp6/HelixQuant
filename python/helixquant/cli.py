@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from pathlib import Path
 
 from pydantic import ValidationError
@@ -496,6 +497,7 @@ def run(
     raw_cfg, _ = _load_and_validate_or_exit(config)
     cfg = _apply_seed_override(raw_cfg, seed)
     _print_run_summary_banner(cfg, "Evolution")
+    t0 = time.perf_counter()
     with Progress(
         SpinnerColumn(),
         TextColumn("[progress.description]{task.description}"),
@@ -523,6 +525,7 @@ def run(
 
         run_dir = run_experiment(cfg, on_generation=_on_gen, on_retry=_on_retry)
 
+    elapsed_s = time.perf_counter() - t0
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     strat_sum_path = run_dir / "strategies_summary.json"
     strat_rows = (
@@ -530,11 +533,10 @@ def run(
         if strat_sum_path.exists()
         else []
     )
-    console.print(f"[green]Experiment completed:[/green] {run_dir}")
+    console.print(f"[green]Experiment completed:[/green] {run_dir} ({elapsed_s:.2f}s)")
     console.print(f"HTML Report: {run_dir / 'report.html'}")
     seeds_tried = summary.get("seeds_tried") or []
-    if len(seeds_tried) > 1:
-        console.print(f"[cyan]Seeds tried:[/cyan] {len(seeds_tried)} ({seeds_tried})")
+    console.print(f"[cyan]Seeds used:[/cyan] {len(seeds_tried) or 1}")
     if summary.get("synthetic_fallback_used"):
         console.print(
             f"[yellow]Warning: 0 candidates passed all strict synthetic filters across "
