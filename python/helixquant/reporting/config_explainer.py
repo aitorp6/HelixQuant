@@ -493,7 +493,7 @@ def build_config_explanation_html(
         {f'<div class="split-seg" style="width:{test_pct*100:.1f}%;background:#10b981;">Test (OOS) {test_pct*100:.0f}% ({test_bars:,})</div>' if test_pct > 0 else ''}
         {f'<div class="split-seg" style="width:{unused_pct*100:.1f}%;background:#94a3b8;">Holdout Locked {unused_pct*100:.0f}%</div>' if unused_pct > 0.001 else ''}
       </div>
-      <p class="muted">Warmup bars: <b>{cfg.backtest.warmup_bars}</b> | Top-N saved: <b>{cfg.top_n_strategies}</b> (dedup rules: <b>{cfg.top_n_dedup_rules}</b>, max corr: <b>{cfg.top_n_max_correlation}</b>) | Retry until Top-N: <b>{cfg.retry_until_top_n}</b> (max retries: {cfg.max_seed_retries})</p>
+      <p class="muted">Warmup bars: <b>{cfg.backtest.warmup_bars}</b> | Top-N saved: <b>{cfg.top_n_strategies}</b> (dedup rules: <b>{cfg.top_n_dedup_rules}</b>, max corr: <b>{cfg.top_n_max_correlation}</b>) | Retry until Top-N: <b>{cfg.retry_until_top_n}</b> (max retries: {cfg.max_seed_retries if cfg.max_seed_retries is not None else 'unlimited'})</p>
     </div>
 
     <div class="card">

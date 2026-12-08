@@ -174,7 +174,7 @@ plotly_include_js: true
 | `top_n_dedup_rules` | `bool` (`true`) | Prioritize at most one strategy per unique AST `rule_hash` (ignoring SL/TP tweaks) when selecting Top-N |
 | `top_n_max_correlation` | `float \| null` (`0.85`) | Maximum Pearson correlation of daily PnL allowed between selected Top-N strategies (`0.0..1.0`, or `null` to disable) |
 | `retry_until_top_n` | `bool` (`false`) | Re-run evolution with fresh random seeds, accumulating passing strategies until `top_n_strategies` is filled |
-| `max_seed_retries` | `int` (`5`, `0..1000`) | Maximum extra random-seed runs when `retry_until_top_n` is `true` |
+| `max_seed_retries` | `int \| null` (`5`, `>= 0`, `null` / `"unlimited"`) | Maximum extra random-seed runs when `retry_until_top_n` is `true` (`null` / `"unlimited"` keeps retrying until `top_n_strategies` is filled) |
 | `export_formats` | `list[str]` | Formats exported automatically (`json`, `yaml`, `readable`, `python`, `ninjascript`) |
 | `plotly_include_js` | `bool \| str` (`true`) | `true` embeds Plotly.js for offline HTML; `"cdn"` produces smaller HTML files |
 

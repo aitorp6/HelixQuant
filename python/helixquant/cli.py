@@ -546,9 +546,16 @@ def run(
                 ),
             )
 
-        def _on_retry(attempt: int, max_retries: int, found: int, target: int, new_seed: int) -> None:
+        def _on_retry(
+            attempt: int,
+            max_retries: int | None,
+            found: int,
+            target: int,
+            new_seed: int,
+        ) -> None:
+            cap_str = str(max_retries) if max_retries is not None else "∞"
             progress.console.print(
-                f"[yellow]Retry {attempt}/{max_retries}:[/yellow] {found}/{target} passing strategies — "
+                f"[yellow]Retry {attempt}/{cap_str}:[/yellow] {found}/{target} passing strategies — "
                 f"running fresh seed {new_seed}..."
             )
             progress.reset(task_id, total=cfg.evolution.generations)

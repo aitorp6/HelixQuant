@@ -365,7 +365,7 @@ def _rank_hof_candidates(
 def run_experiment(
     cfg: RunConfig,
     on_generation: Callable[[dict[str, Any]], None] | None = None,
-    on_retry: Callable[[int, int, int, int, int], None] | None = None,
+    on_retry: Callable[[int, int | None, int, int, int], None] | None = None,
 ) -> Path:
     cfg = cfg.resolve_seeds()
     run_dir = _make_run_dir(cfg)
@@ -399,9 +399,13 @@ def run_experiment(
     can_retry = bool(
         cfg.retry_until_top_n
         and has_filters
-        and cfg.max_seed_retries > 0
+        and (cfg.max_seed_retries is None or cfg.max_seed_retries > 0)
     )
-    max_attempts = (1 + cfg.max_seed_retries) if can_retry else 1
+    max_attempts = (
+        (1 + cfg.max_seed_retries)
+        if (can_retry and cfg.max_seed_retries is not None)
+        else (None if can_retry else 1)
+    )
 
     passing_pool: list[tuple[int, float, float, dict[str, Any], dict[str, Any] | None]] = []
     best_fallback: tuple[int, float, float, dict[str, Any], dict[str, Any] | None] | None = None
@@ -415,7 +419,8 @@ def run_experiment(
     using_synth = False
     top_candidates: list[tuple[float, dict[str, Any], dict[str, Any] | None]] = []
 
-    for attempt in range(max_attempts):
+    attempt = 0
+    while max_attempts is None or attempt < max_attempts:
         if attempt == 0:
             attempt_cfg = cfg
             attempt_seed = int(cfg.evolution.seed or 1)
@@ -473,6 +478,7 @@ def run_experiment(
                 break
         else:
             break
+        attempt += 1
 
     _ensure_run_dir(run_dir, cfg)
     _save_json(run_dir / "hall_of_fame.json", hof)

@@ -446,3 +446,23 @@ def test_evolution_live_metrics_validation():
 
     with pytest.raises(ValidationError):
         EvolutionModel(live_metrics=["fitness", "nonexistent_metric"])
+
+
+def test_max_seed_retries_supports_unlimited_and_unbounded_ints():
+    from pydantic import ValidationError
+    from helixquant.config import DataConfig, RunConfig
+
+    rc_none = RunConfig(data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"), max_seed_retries=None)
+    assert rc_none.max_seed_retries is None
+
+    rc_unlim = RunConfig(data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"), max_seed_retries="unlimited")
+    assert rc_unlim.max_seed_retries is None
+
+    rc_null_str = RunConfig(data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"), max_seed_retries="null")
+    assert rc_null_str.max_seed_retries is None
+
+    rc_big = RunConfig(data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"), max_seed_retries=5000)
+    assert rc_big.max_seed_retries == 5000
+
+    with pytest.raises(ValidationError):
+        RunConfig(data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"), max_seed_retries=-1)

@@ -762,11 +762,22 @@ class RunConfig(BaseModel):
     top_n_dedup_rules: bool = True
     top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)
     retry_until_top_n: bool = False
-    max_seed_retries: int = Field(default=5, ge=0, le=1000)
+    max_seed_retries: int | None = Field(default=5, ge=0)
     export_formats: list[str] = Field(
         default_factory=lambda: ["json", "readable", "python", "ninjascript"]
     )
     plotly_include_js: bool | str = True
+
+    @field_validator("max_seed_retries", mode="before")
+    @classmethod
+    def _parse_max_seed_retries(cls, v: Any) -> int | None:
+        if v is None:
+            return None
+        if isinstance(v, str):
+            s = v.strip().lower()
+            if s in ("", "null", "none", "unlimited", "inf", "infinite"):
+                return None
+        return v
 
     @property
     def effective_val_pct(self) -> float:

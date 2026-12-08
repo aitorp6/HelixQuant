@@ -1088,7 +1088,11 @@ def test_synthetic_retry_until_top_n_fallback(tmp_path: Path):
             csv_path=str(mini_csv),
             synthetic_bank_path=str(bank_file),
         ),
-        in_sample=InSampleModel(pct=0.6),
+        in_sample=InSampleModel(
+            pct=0.6,
+            filters=InSampleFiltersModel(synthetic=SyntheticFilterModel(enabled=True)),
+            strict_discard=True,
+        ),
         validation=ValidationModel(
             enabled=True,
             pct=0.2,
@@ -1123,6 +1127,89 @@ def test_synthetic_retry_until_top_n_fallback(tmp_path: Path):
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Strict Synthetic Filter Fallback" in html_text
     assert "Test (Out-of-Sample) Disabled" in html_text
+
+
+def test_unlimited_max_seed_retries_stops_when_top_n_reached(tmp_path, monkeypatch):
+    from helixquant.config import (
+        BacktestModel,
+        DataConfig,
+        EvolutionModel,
+        InSampleFiltersModel,
+        InSampleModel,
+        MonteCarloModel,
+        RunConfig,
+        SensitivityModel,
+        SyntheticFilterModel,
+        TestModel,
+        ValidationFiltersModel,
+        ValidationModel,
+    )
+    from helixquant.runner import run_experiment
+    from helixquant import runner as hq_runner
+
+    src = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
+    csv_path = tmp_path / "mini.csv"
+    with src.open("r", encoding="utf-8") as fin, csv_path.open("w", encoding="utf-8") as fout:
+        for i, line in enumerate(fin):
+            if i >= 1501:
+                break
+            fout.write(line)
+
+    bank_path = tmp_path / "mini.hqsynth"
+    res_gen = CliRunner().invoke(
+        app,
+        ["generate-synthetic", str(csv_path), "-o", str(bank_path), "-n", "3", "--keep", "0.85", "--mode", "same_time_of_day", "--tick-size", "0.25", "--seed", "7"],
+    )
+    assert res_gen.exit_code == 0, res_gen.stdout
+
+    real_rank = hq_runner._rank_hof_candidates
+    calls = {"n": 0}
+
+    def _fake_rank(cfg_arg, hof_arg, bt_cfg, ts, te, vr, sbp):
+        calls["n"] += 1
+        rows, req_tier, _ = real_rank(cfg_arg, hof_arg, bt_cfg, ts, te, vr, sbp)
+        # First attempt yields 0 passing candidates; second attempt returns all as passing tier
+        if calls["n"] == 1:
+            return [(0, r[1], r[2], r[3], r[4]) for r in rows], 2, True
+        return [(2, r[1], r[2], r[3], r[4]) for r in rows], 2, True
+
+    monkeypatch.setattr(hq_runner, "_rank_hof_candidates", _fake_rank)
+
+    retries_seen = []
+    cfg = RunConfig(
+        experiment_name="unlimited_retries_test",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(csv_path), synthetic_bank_path=str(bank_path)),
+        backtest=BacktestModel(warmup_bars=20),
+        in_sample=InSampleModel(
+            pct=0.6,
+            filters=InSampleFiltersModel(synthetic=SyntheticFilterModel(enabled=True)),
+            strict_discard=True,
+        ),
+        validation=ValidationModel(
+            enabled=True,
+            pct=0.2,
+            filters=ValidationFiltersModel(enabled=False, synthetic=SyntheticFilterModel(enabled=True)),
+        ),
+        test=TestModel(enabled=False),
+        evolution=EvolutionModel(population_size=6, generations=2, elite_count=1, hall_of_fame_size=2, seed=42),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        top_n_strategies=1,
+        retry_until_top_n=True,
+        max_seed_retries=None,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(
+        cfg,
+        on_retry=lambda att, max_r, _f, _t, _s: retries_seen.append((att, max_r)),
+    )
+    assert retries_seen == [(1, None)]
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert len(summary["seeds_tried"]) == 2
+    assert summary["synthetic_fallback_used"] is False
 
 
 def test_sensitivity_six_metrics_and_global_summary_ranking_metric():
@@ -1310,10 +1397,12 @@ def test_benchmarks_runner_end_to_end_and_lockbox(tmp_path: Path):
         BenchmarksModel,
         DataConfig,
         EvolutionModel,
+        InSampleFiltersModel,
         InSampleModel,
         MonteCarloModel,
         RunConfig,
         SensitivityModel,
+        SyntheticFilterModel,
         TestModel,
         ValidationModel,
     )

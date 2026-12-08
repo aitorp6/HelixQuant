@@ -186,7 +186,7 @@ All modes first enforce a **quality gate** on Validation: `total_trades >= min_t
 
 In all modes, the **Test** split remains untouched during evolution and ranking.
 
-- **`retry_until_top_n: true`** (with `max_seed_retries: 5`): When `rank_hof_by_synthetic: true` and an evolution run yields fewer than `top_n_strategies` passing (and deduplicated/uncorrelated) strategies, HelixQuant automatically launches additional evolution runs with fresh random seeds, **accumulating** passing strategies into a shared pool until `top_n_strategies` is filled or `max_seed_retries` is reached. If zero candidates pass after all retries under `strict_discard: true`, HelixQuant returns the single best fallback candidate with an explicit warning in the CLI and HTML report.
+- **`retry_until_top_n: true`** (with `max_seed_retries: 5` or `null` / `"unlimited"`): When `rank_hof_by_synthetic: true` and an evolution run yields fewer than `top_n_strategies` passing (and deduplicated/uncorrelated) strategies, HelixQuant automatically launches additional evolution runs with fresh random seeds, **accumulating** passing strategies into a shared pool until `top_n_strategies` is filled or `max_seed_retries` is reached (if `null` / `"unlimited"`, it keeps retrying until `top_n_strategies` is reached). If zero candidates pass after all retries under `strict_discard: true`, HelixQuant returns the single best fallback candidate with an explicit warning in the CLI and HTML report.
 
 ---
 
