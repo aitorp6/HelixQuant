@@ -1042,7 +1042,10 @@ def build_html_report(
             title_prefix="Best Selected Strategy",
             island_name=summary.get("best_island"),
         )
-        body_content = strat_html + global_html + _hof_table_html(hall_of_fame or pareto)
+        body_content = (
+            (global_html + strat_html if wf_global else strat_html + global_html)
+            + _hof_table_html(hall_of_fame or pareto)
+        )
         tabs_script = ""
 
     if resolved_show_oos:

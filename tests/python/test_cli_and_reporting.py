@@ -1315,6 +1315,7 @@ def test_walk_forward_experiment_artifacts_and_report(tmp_path):
     assert "Walk-Forward Summary (Anchored, 2 Folds)" in html_text
     assert "Walk-Forward Folds (IS vs. OOS)" in html_text
     assert "Evolved Rules Per Fold" in html_text
+    assert html_text.find("Walk-Forward Summary") < html_text.find("Best Selected Strategy")
 
     res_rep = CliRunner().invoke(app, ["report", str(run_dir)])
     assert res_rep.exit_code == 0, res_rep.stdout
