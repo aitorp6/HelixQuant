@@ -48,9 +48,9 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 
 ## Validation & Anti-Overfitting
 
-- [ ] **Walk-Forward Report & CLI Integration:**
-  - Honor `walk_forward.enabled: true` directly inside `helixquant run`.
-  - Add per-fold IS vs. OOS summary table, `WFE` KPI card, fold-by-fold tabs/charts, `report_payload.json` persistence, automatic `exports/`, and per-generation progress updates.
+- [x] **Walk-Forward Report & CLI Integration:**
+  - Honor `walk_forward.enabled: true` directly inside `helixquant run` (adding a per-strategy `Walk-Forward` sub-tab inside each Top-N strategy tab, respecting OOS lockbox boundaries).
+  - Add per-fold IS vs. OOS summary table, `WFE` KPI card, IS vs. OOS fold chart & per-fold rules, `report_payload.json` persistence, `initial_capital` in `summary.json`, and automatic `exports/` in `helixquant walk-forward`.
 - [ ] **Walk-Forward Matrix:** Grid evaluation across multiple `(n_splits, train_ratio)` combinations plus side-by-side Rolling vs. Anchored comparison.
 - [ ] **Cross-Market & Cross-Timeframe Validation:** Automatically re-test top evolved strategies on correlated instruments (e.g., `MNQ` → `MES`, `NQ`, `ES`) or adjacent timeframes (`5m` ↔ `15m`) to reject curve-fitted rules.
 - [x] **Multiple-Testing & Overfitting Statistics (DSR / PSR & Benchmarks):**

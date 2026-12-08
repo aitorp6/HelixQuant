@@ -362,6 +362,112 @@ def _rank_hof_candidates(
     return ranked_rows, required_tier, using_filters
 
 
+def _evaluate_strategy_walk_forward(
+    cfg: RunConfig,
+    genome: dict[str, Any],
+    bt_cfg: dict[str, Any],
+    max_end_idx: int,
+) -> dict[str, Any] | None:
+    """Evaluate a fixed evolved strategy across rolling/anchored Walk-Forward folds."""
+    n = int(max_end_idx)
+    k = max(1, int(cfg.walk_forward.n_splits))
+    if cfg.walk_forward.in_sample_bars and cfg.walk_forward.out_of_sample_bars:
+        train_bars = int(cfg.walk_forward.in_sample_bars)
+        test_bars = int(cfg.walk_forward.out_of_sample_bars)
+    else:
+        tr = float(cfg.walk_forward.train_ratio)
+        denom = tr / (1.0 - tr) + float(k)
+        test_bars = max(50, int(math.floor(n / denom)))
+        train_bars = n - k * test_bars
+
+    if train_bars < 100 or test_bars < 20 or (train_bars + test_bars) > n:
+        return None
+
+    initial_cap = float(cfg.backtest.initial_capital)
+    folds: list[dict[str, Any]] = []
+    combined_oos_equity: list[dict[str, Any]] = []
+    combined_oos_trades: list[dict[str, Any]] = []
+    cum_oos_net = 0.0
+    sum_is_ann = 0.0
+    sum_oos_ann = 0.0
+
+    for fold_idx in range(k):
+        oos_start = train_bars + fold_idx * test_bars
+        if oos_start >= n:
+            break
+        oos_end = min(n, oos_start + test_bars)
+        if oos_end - oos_start < 10:
+            break
+        is_start = 0 if cfg.walk_forward.anchored else fold_idx * test_bars
+        is_end = oos_start
+
+        is_bt = engine.run_backtest(
+            cfg.data.csv_path, genome, bt_cfg, is_start, is_end, cfg.data.symbol
+        )
+        oos_bt = engine.run_backtest(
+            cfg.data.csv_path, genome, bt_cfg, oos_start, oos_end, cfg.data.symbol
+        )
+        is_m = is_bt["metrics"]
+        oos_m = oos_bt["metrics"]
+
+        is_years = max(float(is_m.get("trading_days", 1)) / 252.0, 1e-6)
+        oos_years = max(float(oos_m.get("trading_days", 1)) / 252.0, 1e-6)
+        is_ann = (float(is_m.get("net_profit", 0.0)) / initial_cap) / is_years
+        oos_ann = (float(oos_m.get("net_profit", 0.0)) / initial_cap) / oos_years
+        sum_is_ann += is_ann
+        sum_oos_ann += oos_ann
+        fold_wfe = (oos_ann / is_ann) if is_ann > 1e-9 else 0.0
+
+        folds.append(
+            {
+                "fold_index": fold_idx + 1,
+                "is_start": is_start,
+                "is_end": is_end,
+                "oos_start": oos_start,
+                "oos_end": oos_end,
+                "is_metrics": is_m,
+                "oos_metrics": oos_m,
+                "wfe": fold_wfe,
+            }
+        )
+        for pt in oos_bt.get("equity_curve") or []:
+            combined_oos_equity.append(
+                {**pt, "equity": float(pt["equity"]) + cum_oos_net}
+            )
+        cum_oos_net += float(oos_m.get("net_profit", 0.0))
+        combined_oos_trades.extend(oos_bt.get("trades") or [])
+
+    if not folds:
+        return None
+
+    wfe = (sum_oos_ann / sum_is_ann) if sum_is_ann > 1e-9 else 0.0
+    pos_folds = sum(1 for f in folds if float(f["oos_metrics"].get("net_profit", 0.0)) > 0.0)
+    avg_oos_sharpe = sum(float(f["oos_metrics"].get("sharpe", 0.0)) for f in folds) / len(folds)
+    avg_oos_pf = sum(float(f["oos_metrics"].get("profit_factor", 0.0)) for f in folds) / len(folds)
+    max_oos_dd = max(float(f["oos_metrics"].get("max_drawdown_pct", 0.0)) for f in folds)
+    total_oos_trades = sum(int(f["oos_metrics"].get("total_trades", 0)) for f in folds)
+    total_oos_wins = sum(int(f["oos_metrics"].get("winning_trades", 0)) for f in folds)
+
+    return {
+        "n_splits": len(folds),
+        "anchored": bool(cfg.walk_forward.anchored),
+        "train_ratio": float(cfg.walk_forward.train_ratio),
+        "wfe": wfe,
+        "positive_oos_folds": pos_folds,
+        "combined_oos_metrics": {
+            "net_profit": cum_oos_net,
+            "sharpe": avg_oos_sharpe,
+            "profit_factor": avg_oos_pf,
+            "max_drawdown_pct": max_oos_dd,
+            "total_trades": total_oos_trades,
+            "win_rate": (total_oos_wins / total_oos_trades) if total_oos_trades > 0 else 0.0,
+        },
+        "folds": folds,
+        "combined_oos_equity": combined_oos_equity,
+        "combined_oos_trades": combined_oos_trades,
+    }
+
+
 def run_experiment(
     cfg: RunConfig,
     on_generation: Callable[[dict[str, Any]], None] | None = None,
@@ -738,6 +844,15 @@ def run_experiment(
                     "profitable_pct": float(s_data.get("profitable_pct", 0.0)),
                 }
 
+        wf_strat_res = None
+        if cfg.walk_forward.enabled:
+            wf_max_end = total_bars if show_oos else test_s
+            wf_strat_res = _evaluate_strategy_walk_forward(
+                cfg, genome, bt_record_cfg, wf_max_end
+            )
+            if wf_strat_res is not None:
+                _save_json(strat_dir / "walk_forward.json", wf_strat_res)
+
         top_strategies.append(
             {
                 "rank": rank_idx,
@@ -757,6 +872,7 @@ def run_experiment(
                 "synthetic_validation": synth_val_res,
                 "synthetic_summary": synth_summary,
                 "split_bundles": split_bundles,
+                "walk_forward": wf_strat_res,
             }
         )
         train_bench = (split_bundles.get("train") or {}).get("benchmarks") or {}
@@ -1008,15 +1124,48 @@ def run_walk_forward_experiment(
 
     summary = {
         "experiment_name": f"{cfg.experiment_name}_walk_forward",
+        "initial_capital": cfg.backtest.initial_capital,
         "evolution_seed": cfg.evolution.seed,
         "monte_carlo_seed": cfg.monte_carlo.seed,
         "instrument": inst.model_dump(),
         "wfe": wf_res["wfe"],
         "wf_oos_metrics": wf_res["combined_oos_metrics"],
+        "walk_forward_result": {
+            **wf_res,
+            "anchored": bool(cfg.walk_forward.anchored),
+            "n_splits": len(wf_res.get("folds") or []),
+        },
     }
     _save_json(run_dir / "summary.json", summary)
 
+    exports_dir = run_dir / "exports"
+    exports_dir.mkdir(parents=True, exist_ok=True)
+    wf_strat_name = sanitize_strategy_identifier(run_dir.name)
+    for fmt in cfg.export_formats:
+        code, ext = export_strategy(
+            fmt,
+            last_genome,
+            {
+                "strategy_name": wf_strat_name,
+                "metrics": wf_res["combined_oos_metrics"],
+                "initial_capital": cfg.backtest.initial_capital,
+                "contracts": cfg.backtest.contracts,
+                "instrument": inst.model_dump(),
+            },
+        )
+        (exports_dir / f"{wf_strat_name}.{ext}").write_text(code, encoding="utf-8")
+
     eq_segments = [("Walk-Forward OOS", wf_res["combined_oos_equity"], "#2ca02c")]
+    payload = {
+        "summary": summary,
+        "best_genome": last_genome,
+        "equity_segments": eq_segments,
+        "trades": wf_res["combined_oos_trades"],
+        "monte_carlo": mc_res,
+        "include_plotlyjs": cfg.plotly_include_js,
+    }
+    _save_json(run_dir / "report_payload.json", payload)
+
     html_str = build_html_report(
         summary=summary,
         best_genome=last_genome,

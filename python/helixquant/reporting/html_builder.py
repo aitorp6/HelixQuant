@@ -621,6 +621,118 @@ def _render_split_analysis_html(
     return metrics_panel + dir_table_html + bench_panel + synth_table_html + charts_html + extreme_html
 
 
+def _render_walk_forward_section_html(
+    wf_data: dict[str, Any],
+    initial_capital: float,
+    include_plotlyjs: bool | str,
+    plotly_state: list[bool],
+) -> str:
+    wfe = float(wf_data.get("wfe", 0.0))
+    folds = wf_data.get("folds") or []
+    comb = wf_data.get("combined_oos_metrics") or {}
+    pos_folds = int(
+        wf_data.get(
+            "positive_oos_folds",
+            sum(1 for f in folds if float((f.get("oos_metrics") or {}).get("net_profit", 0.0)) > 0.0),
+        )
+    )
+    n_splits = int(wf_data.get("n_splits", len(folds)))
+    mode_lbl = "Anchored" if wf_data.get("anchored") else "Rolling"
+    wfe_color = "#10b981" if wfe >= 0.50 else ("#f59e0b" if wfe >= 0.25 else "#ef4444")
+
+    kpi_html = f"""
+    <div class="panel">
+      <h2>Walk-Forward Summary ({mode_lbl}, {n_splits} Folds)</h2>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="label">WFE (Efficiency)</div><div class="value" style="color:{wfe_color};">{wfe:.2f}</div></div>
+        <div class="kpi"><div class="label">Positive OOS Folds</div><div class="value">{pos_folds} / {n_splits}</div></div>
+        <div class="kpi"><div class="label">Stitched OOS Net</div><div class="value">${float(comb.get('net_profit', 0.0)):,.2f}</div></div>
+        <div class="kpi"><div class="label">OOS Sharpe</div><div class="value">{float(comb.get('sharpe', 0.0)):.2f}</div></div>
+        <div class="kpi"><div class="label">OOS Profit Factor</div><div class="value">{float(comb.get('profit_factor', 0.0)):.2f}</div></div>
+        <div class="kpi"><div class="label">OOS Max DD%</div><div class="value">{float(comb.get('max_drawdown_pct', 0.0)):.2f}%</div></div>
+        <div class="kpi"><div class="label">OOS Win Rate</div><div class="value">{float(comb.get('win_rate', 0.0))*100.0:.1f}%</div></div>
+        <div class="kpi"><div class="label">OOS Trades</div><div class="value">{int(comb.get('total_trades', 0))}</div></div>
+      </div>
+    </div>
+    """
+
+    wf_figs: list[go.Figure] = []
+    eq_pts = wf_data.get("combined_oos_equity") or []
+    if eq_pts:
+        wf_figs.append(build_equity_drawdown_chart([("Walk-Forward OOS", eq_pts, "#0f766e")]))
+
+    if folds:
+        fold_labels = [f"Fold {f.get('fold_index', int(f.get('fold', i)) + 1)}" for i, f in enumerate(folds)]
+        is_sharpes = [float((f.get("is_metrics") or {}).get("sharpe", 0.0)) for f in folds]
+        oos_sharpes = [float((f.get("oos_metrics") or {}).get("sharpe", 0.0)) for f in folds]
+        fig_folds = go.Figure(
+            data=[
+                go.Bar(name="IS Sharpe", x=fold_labels, y=is_sharpes, marker_color="#2563eb"),
+                go.Bar(name="OOS Sharpe", x=fold_labels, y=oos_sharpes, marker_color="#10b981"),
+            ]
+        )
+        fig_folds.update_layout(
+            title="Walk-Forward Fold Comparison (IS vs. OOS Sharpe)",
+            barmode="group",
+            yaxis_title="Sharpe",
+            height=340,
+            margin=dict(t=60, b=45, l=50, r=20),
+            legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
+            template="plotly_white",
+        )
+        wf_figs.append(fig_folds)
+    charts_html = _render_figs_html(wf_figs, include_plotlyjs, plotly_state) if wf_figs else ""
+
+    rows_html = []
+    for i, f in enumerate(folds):
+        ism = f.get("is_metrics") or {}
+        oosm = f.get("oos_metrics") or {}
+        is_bars = int(f.get("is_end", f.get("train_end", 0))) - int(f.get("is_start", f.get("train_start", 0)))
+        oos_bars = int(f.get("oos_end", f.get("test_end", 0))) - int(f.get("oos_start", f.get("test_start", 0)))
+        f_num = f.get("fold_index", int(f.get("fold", i)) + 1)
+        fwfe = float(f.get("wfe", 0.0))
+        if fwfe == 0.0:
+            is_n = float(ism.get("net_profit", 0.0))
+            oos_n = float(oosm.get("net_profit", 0.0))
+            if abs(is_n) > 1e-9 and is_bars > 0 and oos_bars > 0:
+                fwfe = (oos_n / oos_bars) / (is_n / is_bars)
+        rows_html.append(
+            f"<tr>"
+            f"<td>Fold {f_num}</td>"
+            f"<td class='num'>{is_bars:,} / {oos_bars:,}</td>"
+            f"<td class='num'>${float(ism.get('net_profit', 0.0)):,.0f}</td>"
+            f"<td class='num'>${float(oosm.get('net_profit', 0.0)):,.0f}</td>"
+            f"<td class='num'>{float(ism.get('sharpe', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(oosm.get('sharpe', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(oosm.get('profit_factor', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(oosm.get('max_drawdown_pct', 0.0)):.1f}%</td>"
+            f"<td class='num'>{int(oosm.get('total_trades', 0))}</td>"
+            f"<td class='num'><b>{fwfe:.2f}</b></td>"
+            f"</tr>"
+        )
+
+    table_html = f"""
+    <div class="panel">
+      <h2>Walk-Forward Folds (IS vs. OOS)</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Fold</th><th class="num">Bars (IS / OOS)</th>
+              <th class="num">IS Net</th><th class="num">OOS Net</th>
+              <th class="num">IS Sharpe</th><th class="num">OOS Sharpe</th>
+              <th class="num">OOS PF</th><th class="num">OOS DD%</th>
+              <th class="num">OOS Trades</th><th class="num">Fold WFE</th>
+            </tr>
+          </thead>
+          <tbody>{"".join(rows_html)}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+    return kpi_html + charts_html + table_html
+
+
 def _render_strategy_section_html(
     genome: dict[str, Any],
     splits_metrics: list[tuple[str, dict[str, Any] | None]],
@@ -638,6 +750,7 @@ def _render_strategy_section_html(
     show_oos: bool = False,
     strat_uid: str = "main",
     benchmarks: dict[str, Any] | None = None,
+    walk_forward: dict[str, Any] | None = None,
 ) -> str:
     risk = genome.get("risk", {})
     sess = genome.get("session", {})
@@ -690,6 +803,20 @@ def _render_strategy_section_html(
                 benchmarks=bundle.get("benchmarks"),
             )
             sub_panels.append(f'<div id="{sub_id}" class="subtab-panel{active_cls}">{sub_body}</div>')
+
+        if walk_forward:
+            wf_sub_id = f"subtab-{strat_uid}-wf"
+            sub_btns.append(
+                f'<button class="subtab-btn" data-subtab="{wf_sub_id}" '
+                f'onclick="openSubTab(\'subgrp-{strat_uid}\', \'{wf_sub_id}\')">Walk-Forward</button>'
+            )
+            wf_body = _render_walk_forward_section_html(
+                wf_data=walk_forward,
+                initial_capital=initial_capital,
+                include_plotlyjs=include_plotlyjs,
+                plotly_state=plotly_state,
+            )
+            sub_panels.append(f'<div id="{wf_sub_id}" class="subtab-panel">{wf_body}</div>')
 
         return (
             rules_html
@@ -821,6 +948,7 @@ def build_html_report(
                 show_oos=resolved_show_oos,
                 strat_uid=f"s{rank}",
                 benchmarks=s.get("benchmarks"),
+                walk_forward=s.get("walk_forward"),
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
 
@@ -863,6 +991,37 @@ def build_html_report(
         """
     else:
         global_html = _render_figs_html(global_figs, include_plotlyjs, plotly_state)
+        wf_global = summary.get("walk_forward_result")
+        if wf_global:
+            global_html = (
+                _render_walk_forward_section_html(
+                    wf_data=wf_global,
+                    initial_capital=initial_capital,
+                    include_plotlyjs=include_plotlyjs,
+                    plotly_state=plotly_state,
+                )
+                + global_html
+            )
+            fold_cards = []
+            for idx_f, fold in enumerate(wf_global.get("folds") or []):
+                fg = fold.get("best_genome") or {}
+                if not fg:
+                    continue
+                f_idx = fold.get("fold_index", idx_f + 1)
+                f_risk = fg.get("risk") or {}
+                ism = fold.get("is_metrics") or {}
+                oosm = fold.get("oos_metrics") or {}
+                fold_cards.append(
+                    f"<div class='panel'>"
+                    f"<h3>Fold {f_idx} — IS Sharpe {float(ism.get('sharpe', 0.0)):.2f} | OOS Sharpe {float(oosm.get('sharpe', 0.0)):.2f} | OOS Net ${float(oosm.get('net_profit', 0.0)):,.0f}</h3>"
+                    f"<p><b>Entry Long:</b></p><pre>{html.escape(expr_to_pseudocode(fg.get('entry_long')))}</pre>"
+                    f"<p><b>Entry Short:</b></p><pre>{html.escape(expr_to_pseudocode(fg.get('entry_short')))}</pre>"
+                    f"<p><b>SL:</b> {html.escape(format_stop_spec(f_risk.get('stop_loss')))} | "
+                    f"<b>TP:</b> {html.escape(format_stop_spec(f_risk.get('take_profit')))}</p>"
+                    f"</div>"
+                )
+            if fold_cards:
+                global_html += "<div class='panel'><h2>Evolved Rules Per Fold</h2></div>" + "".join(fold_cards)
         single_splits: list[tuple[str, dict[str, Any] | None]] = [
             ("In-Sample (Train)", summary.get("train_metrics")),
             ("Validation (Val)", summary.get("val_metrics")),

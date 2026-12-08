@@ -32,14 +32,14 @@ In `helixquant run`, the dataset is split chronologically into three stages with
 
 ## Walk-Forward Analysis
 
-`helixquant walk-forward` validates whether the evolutionary pipeline consistently discovers profitable rules out-of-sample across consecutive market regimes:
+HelixQuant supports Walk-Forward analysis in two complementary modes:
 
-- **Rolling (`anchored: false`):** Fixed-width In-Sample window slides forward by `out_of_sample_bars` each fold.
-- **Anchored (`anchored: true`):** In-Sample window starts at bar `0` and expands with each fold.
-- **Outputs:**
-  - Individual `is_metrics`, `oos_metrics`, and `best_genome` per fold.
-  - Stitched continuous out-of-sample equity curve (`combined_oos_equity`) and combined trade metrics (`combined_oos_metrics`).
-  - **Walk-Forward Efficiency (`WFE`):** Ratio of annualized OOS return to annualized IS return across folds.
+1. **Per-Strategy Walk-Forward in `helixquant run` (`walk_forward.enabled: true`):**
+   - Evaluates each evolved Top-N strategy across `n_splits` rolling (`anchored: false`) or expanding (`anchored: true`) IS/OOS windows and renders a dedicated **`Walk-Forward` sub-tab** inside each strategy's tab in `report.html` (saving `strategies/rank_XX/walk_forward.json`).
+   - **OOS Lockbox safe:** when `test.show_in_report` is `false`, Walk-Forward windows run strictly over `Train + Val` so the holdout `Test` slice stays untouched.
+2. **Full Walk-Forward Re-Evolution (`helixquant walk-forward`):**
+   - Re-evolves a fresh strategy on each rolling/anchored IS window to validate whether the evolutionary pipeline itself consistently discovers profitable out-of-sample rules.
+   - **Outputs:** per-fold `is_metrics`, `oos_metrics`, and `best_genome`, stitched `combined_oos_equity` / `combined_oos_metrics`, **Walk-Forward Efficiency (`WFE`)**, `report_payload.json`, automatic `exports/`, and an IS vs. OOS fold comparison table + per-fold rules in `report.html`.
 
 ---
 

@@ -1212,6 +1212,114 @@ def test_unlimited_max_seed_retries_stops_when_top_n_reached(tmp_path, monkeypat
     assert summary["synthetic_fallback_used"] is False
 
 
+def test_run_experiment_with_walk_forward_subtab_and_lockbox(tmp_path):
+    from helixquant.config import (
+        BacktestModel,
+        BenchmarksModel,
+        DataConfig,
+        EvolutionModel,
+        InSampleModel,
+        MonteCarloModel,
+        RunConfig,
+        SensitivityModel,
+        TestModel,
+        ValidationModel,
+        WalkForwardModel,
+    )
+    from helixquant.runner import run_experiment
+
+    src = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
+    csv_path = tmp_path / "mini_wf.csv"
+    with src.open("r", encoding="utf-8") as fin, csv_path.open("w", encoding="utf-8") as fout:
+        for i, line in enumerate(fin):
+            if i >= 2001:
+                break
+            fout.write(line)
+
+    cfg = RunConfig(
+        experiment_name="wf_subtab_test",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(csv_path)),
+        backtest=BacktestModel(warmup_bars=20),
+        in_sample=InSampleModel(pct=0.6),
+        validation=ValidationModel(enabled=True, pct=0.2),
+        test=TestModel(enabled=True, show_in_report=False),
+        walk_forward=WalkForwardModel(enabled=True, n_splits=3, train_ratio=0.70, anchored=False),
+        evolution=EvolutionModel(population_size=6, generations=2, elite_count=1, hall_of_fame_size=2, seed=42),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        benchmarks=BenchmarksModel(enabled=False),
+        top_n_strategies=1,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(cfg)
+    wf_json_path = run_dir / "strategies" / "rank_01" / "walk_forward.json"
+    assert wf_json_path.is_file()
+    wf_data = json.loads(wf_json_path.read_text(encoding="utf-8"))
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    test_start = summary["splits"]["test"][0]
+    assert wf_data["n_splits"] == 3
+    assert all(f["oos_end"] <= test_start for f in wf_data["folds"])
+
+    html_text = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Walk-Forward</button>" in html_text
+    assert "Walk-Forward Summary (Rolling, 3 Folds)" in html_text
+    assert "Walk-Forward Folds (IS vs. OOS)" in html_text
+
+    res_rep = CliRunner().invoke(app, ["report", str(run_dir)])
+    assert res_rep.exit_code == 0, res_rep.stdout
+    assert "Walk-Forward Summary (Rolling, 3 Folds)" in (run_dir / "report.html").read_text(encoding="utf-8")
+
+
+def test_walk_forward_experiment_artifacts_and_report(tmp_path):
+    from helixquant.config import (
+        BacktestModel,
+        DataConfig,
+        EvolutionModel,
+        MonteCarloModel,
+        RunConfig,
+        WalkForwardModel,
+    )
+    from helixquant.runner import run_walk_forward_experiment
+
+    src = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
+    csv_path = tmp_path / "mini_wf_cmd.csv"
+    with src.open("r", encoding="utf-8") as fin, csv_path.open("w", encoding="utf-8") as fout:
+        for i, line in enumerate(fin):
+            if i >= 2001:
+                break
+            fout.write(line)
+
+    cfg = RunConfig(
+        experiment_name="wf_cmd_test",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(csv_path)),
+        backtest=BacktestModel(warmup_bars=20),
+        walk_forward=WalkForwardModel(enabled=True, n_splits=2, train_ratio=0.70, anchored=True),
+        evolution=EvolutionModel(population_size=6, generations=2, elite_count=1, hall_of_fame_size=2, seed=42),
+        monte_carlo=MonteCarloModel(enabled=False),
+        export_formats=["json", "readable"],
+        plotly_include_js=False,
+    )
+    run_dir = run_walk_forward_experiment(cfg)
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    assert summary["initial_capital"] == 25000.0
+    assert (run_dir / "report_payload.json").is_file()
+    exports = list((run_dir / "exports").glob("*"))
+    assert len(exports) == 2
+
+    html_text = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Walk-Forward Summary (Anchored, 2 Folds)" in html_text
+    assert "Walk-Forward Folds (IS vs. OOS)" in html_text
+    assert "Evolved Rules Per Fold" in html_text
+
+    res_rep = CliRunner().invoke(app, ["report", str(run_dir)])
+    assert res_rep.exit_code == 0, res_rep.stdout
+
+
 def test_sensitivity_six_metrics_and_global_summary_ranking_metric():
     from helixquant.reporting import build_html_report
     from helixquant.reporting.charts import build_sensitivity_chart
