@@ -706,6 +706,133 @@ def backtest(
     console.print_json(data=res["metrics"])
 
 
+@app.command("cross-validate")
+def cross_validate(
+    genome_path: Path = typer.Argument(..., help="Path to genome JSON or exported strategy JSON"),
+    target: list[str] = typer.Option(
+        ...,
+        "--target",
+        "-t",
+        help="Target as INSTRUMENT:CSV_PATH or LABEL=INSTRUMENT:CSV_PATH (repeatable).",
+    ),
+    baseline_csv: Path | None = typer.Option(
+        None, "--csv", help="Optional baseline OHLCV CSV path."
+    ),
+    instrument: str = typer.Option(
+        "MNQ", "--instrument", help="Baseline instrument preset."
+    ),
+    contracts: int = typer.Option(1, "--contracts"),
+    capital: float = typer.Option(25000.0, "--capital"),
+    warmup_bars: int = typer.Option(60, "--warmup-bars"),
+    align_dates: bool = typer.Option(
+        True, "--align-dates/--no-align-dates", help="Align target timestamps to baseline CSV range."
+    ),
+    output: Path | None = typer.Option(
+        None, "--output", "-o", help="Optional HTML output path."
+    ),
+    json_out: Path | None = typer.Option(
+        None, "--json-out", help="Optional JSON output path."
+    ),
+) -> None:
+    """Re-evaluate a saved strategy across correlated markets or timeframes."""
+    from helixquant.reporting.html_builder import build_cross_validation_html
+    from helixquant.runner import evaluate_cross_validation
+
+    raw = json.loads(genome_path.read_text(encoding="utf-8"))
+    genome = raw["genome"] if "genome" in raw else raw
+    presets = load_instrument_presets()
+
+    parsed_targets: list[dict] = []
+    for item in target:
+        label = None
+        rest = item
+        if "=" in item:
+            label, rest = item.split("=", 1)
+        if ":" not in rest:
+            console.print(f"[red]Invalid --target {item!r}; expected INST:CSV_PATH or LABEL=INST:CSV_PATH[/red]")
+            raise typer.Exit(code=1)
+        inst_key, csv_str = rest.split(":", 1)
+        if inst_key.upper() not in presets:
+            console.print(f"[red]Unknown instrument preset {inst_key!r}. Available: {list(presets)}[/red]")
+            raise typer.Exit(code=1)
+        t_inst = presets[inst_key.upper()]
+        parsed_targets.append(
+            {
+                "name": label or t_inst.symbol,
+                "instrument": t_inst.model_dump(),
+                "csv_path": csv_str,
+                "symbol": t_inst.symbol,
+            }
+        )
+
+    base_inst = presets[instrument.upper()]
+    base_metrics: dict = {}
+    base_eq: list[dict] = []
+    date_win = None
+    if baseline_csv is not None:
+        base_bt_cfg = {
+            "instrument": base_inst.model_dump(),
+            "initial_capital": capital,
+            "contracts": contracts,
+            "warmup_bars": warmup_bars,
+            "record_trades": False,
+            "record_equity": True,
+        }
+        base_res = engine.run_backtest(str(baseline_csv), genome, base_bt_cfg, symbol=base_inst.symbol)
+        base_metrics = base_res["metrics"]
+        base_eq = base_res.get("equity_curve") or []
+        if align_dates and base_eq:
+            date_win = (int(base_eq[0]["timestamp"]), int(base_eq[-1]["timestamp"]))
+
+    cv_res = evaluate_cross_validation(
+        genome=genome,
+        baseline_label=f"{base_inst.symbol} (Baseline)",
+        baseline_metrics=base_metrics,
+        baseline_equity=base_eq,
+        baseline_instrument=base_inst.model_dump(),
+        targets=parsed_targets,
+        initial_capital=capital,
+        contracts=contracts,
+        warmup_bars=warmup_bars,
+        date_window=date_win,
+    )
+
+    tbl = Table(title=f"Cross-Market Validation — Verdict: {cv_res['verdict']} ({cv_res['profitable_targets']}/{cv_res['targets_evaluated']} profitable)")
+    tbl.add_column("Target")
+    tbl.add_column("Inst")
+    tbl.add_column("Bars", justify="right")
+    tbl.add_column("Net Profit", justify="right")
+    tbl.add_column("Sharpe", justify="right")
+    tbl.add_column("PF", justify="right")
+    tbl.add_column("Max DD%", justify="right")
+    tbl.add_column("Trades", justify="right")
+    for row in cv_res["targets"]:
+        if row["status"] != "ok" or not row["metrics"]:
+            tbl.add_row(row["name"], str(row["instrument"]), str(row["bars"]), "-", "-", "-", "-", row["status"])
+            continue
+        m = row["metrics"]
+        tbl.add_row(
+            row["name"],
+            str(row["instrument"]),
+            f"{row['bars']:,}",
+            f"${float(m.get('net_profit', 0.0)):,.0f}",
+            f"{float(m.get('sharpe', 0.0)):.2f}",
+            f"{float(m.get('profit_factor', 0.0)):.2f}",
+            f"{float(m.get('max_drawdown_pct', 0.0)):.1f}%",
+            str(int(m.get("total_trades", 0))),
+        )
+    console.print(tbl)
+
+    if json_out is not None:
+        json_out.parent.mkdir(parents=True, exist_ok=True)
+        json_out.write_text(json.dumps(cv_res, indent=2), encoding="utf-8")
+        console.print(f"[green]JSON saved:[/green] {json_out}")
+    if output is not None:
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_text(build_cross_validation_html(cv_res, genome), encoding="utf-8")
+        console.print(f"[green]HTML report saved:[/green] {output}")
+
+
 @app.command()
 def report(
     run_dir: Path = typer.Argument(..., help="Experiment directory"),

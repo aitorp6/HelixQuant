@@ -621,6 +621,181 @@ def _render_split_analysis_html(
     return metrics_panel + dir_table_html + bench_panel + synth_table_html + charts_html + extreme_html
 
 
+def _render_cross_validation_section_html(
+    cv_data: dict[str, Any],
+    initial_capital: float,
+    include_plotlyjs: bool | str,
+    plotly_state: dict[str, bool],
+) -> str:
+    verdict = str(cv_data.get("verdict", "NO_DATA"))
+    v_color = "#10b981" if verdict == "PASS" else ("#f59e0b" if verdict == "MIXED" else "#ef4444")
+    prof_n = int(cv_data.get("profitable_targets", 0))
+    eval_n = int(cv_data.get("targets_evaluated", 0))
+    avg_sr = float(cv_data.get("avg_sharpe", 0.0))
+    avg_ret = cv_data.get("avg_sharpe_retention")
+    ret_str = f"{float(avg_ret)*100.0:.0f}%" if avg_ret is not None else "-"
+    align_lbl = "Aligned timestamps" if cv_data.get("align_dates") else "Full target CSVs"
+
+    kpi_html = f"""
+    <div class="panel">
+      <h2>Cross-Market / Cross-Timeframe Validation ({html.escape(align_lbl)})</h2>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="label">Verdict</div><div class="value" style="color:{v_color};">{html.escape(verdict)}</div></div>
+        <div class="kpi"><div class="label">Profitable Targets</div><div class="value">{prof_n} / {eval_n}</div></div>
+        <div class="kpi"><div class="label">Avg Target Sharpe</div><div class="value">{avg_sr:.2f}</div></div>
+        <div class="kpi"><div class="label">Avg Sharpe Retention</div><div class="value">{ret_str}</div></div>
+      </div>
+    </div>
+    """
+
+    base = cv_data.get("baseline") or {}
+    targets = cv_data.get("targets") or []
+    cap = float(cv_data.get("initial_capital") or initial_capital or 25000.0)
+
+    fig = go.Figure()
+    palette = ["#2563eb", "#10b981", "#f59e0b", "#8b5cf6", "#ec4899", "#14b8a6", "#ef4444"]
+    series_list = [(f"{base.get('name', 'Baseline')} (Base)", base.get("equity_curve") or [], 3.0)] + [
+        (f"{t.get('name', 'Target')}", t.get("equity_curve") or [], 2.0)
+        for t in targets
+        if t.get("status") == "ok" and t.get("equity_curve")
+    ]
+    for idx_s, (sname, eq_pts, lw) in enumerate(series_list):
+        if not eq_pts:
+            continue
+        xs = [datetime.fromtimestamp(int(p["timestamp"]), tz=timezone.utc).strftime("%Y-%m-%d %H:%M") for p in eq_pts]
+        ys = [(float(p["equity"]) / cap - 1.0) * 100.0 for p in eq_pts]
+        fig.add_trace(
+            go.Scatter(
+                x=xs,
+                y=ys,
+                mode="lines",
+                name=sname,
+                line=dict(color=palette[idx_s % len(palette)], width=lw),
+            )
+        )
+    fig.update_layout(
+        title="Normalized Return (%) Across Markets & Timeframes",
+        yaxis_title="Return (%)",
+        height=380,
+        margin=dict(t=65, b=45, l=55, r=20),
+        legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1.0),
+        template="plotly_white",
+    )
+    chart_html = _render_figs_html([fig], include_plotlyjs, plotly_state) if len(fig.data) > 0 else ""
+
+    rows_html: list[str] = []
+    bm = base.get("metrics") or {}
+    if bm:
+        rows_html.append(
+            f"<tr style='background:#f8fafc;'>"
+            f"<td><b>{html.escape(str(base.get('name', 'Baseline')))}</b></td>"
+            f"<td><code>{html.escape(str(base.get('instrument', '-')))}</code></td>"
+            f"<td class='num'>-</td>"
+            f"<td class='num'><b>${float(bm.get('net_profit', 0.0)):,.0f}</b></td>"
+            f"<td class='num'><b>{float(bm.get('sharpe', 0.0)):.2f}</b></td>"
+            f"<td class='num'><b>{float(bm.get('profit_factor', 0.0)):.2f}</b></td>"
+            f"<td class='num'><b>{float(bm.get('calmar', 0.0)):.2f}</b></td>"
+            f"<td class='num'><b>{float(bm.get('max_drawdown_pct', 0.0)):.1f}%</b></td>"
+            f"<td class='num'><b>{float(bm.get('win_rate', 0.0))*100.0:.1f}%</b></td>"
+            f"<td class='num'><b>{int(bm.get('total_trades', 0))}</b></td>"
+            f"<td class='num'>100%</td>"
+            f"</tr>"
+        )
+
+    for t in targets:
+        if t.get("status") != "ok" or not t.get("metrics"):
+            rows_html.append(
+                f"<tr><td>{html.escape(str(t.get('name', '-')))}</td>"
+                f"<td><code>{html.escape(str(t.get('instrument', '-')))}</code></td>"
+                f"<td class='num'>{int(t.get('bars', 0)):,}</td>"
+                f"<td colspan='8' class='muted'>Insufficient overlapping bars ({html.escape(str(t.get('status')))})</td></tr>"
+            )
+            continue
+        tm = t["metrics"]
+        s_ret = t.get("sharpe_retention")
+        ret_cell = f"{float(s_ret)*100.0:.0f}%" if s_ret is not None else "-"
+        rows_html.append(
+            f"<tr>"
+            f"<td>{html.escape(str(t.get('name', '-')))}</td>"
+            f"<td><code>{html.escape(str(t.get('instrument', '-')))}</code></td>"
+            f"<td class='num'>{int(t.get('bars', 0)):,}</td>"
+            f"<td class='num'>${float(tm.get('net_profit', 0.0)):,.0f}</td>"
+            f"<td class='num'>{float(tm.get('sharpe', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(tm.get('profit_factor', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(tm.get('calmar', 0.0)):.2f}</td>"
+            f"<td class='num'>{float(tm.get('max_drawdown_pct', 0.0)):.1f}%</td>"
+            f"<td class='num'>{float(tm.get('win_rate', 0.0))*100.0:.1f}%</td>"
+            f"<td class='num'>{int(tm.get('total_trades', 0))}</td>"
+            f"<td class='num'><b>{ret_cell}</b></td>"
+            f"</tr>"
+        )
+
+    table_html = f"""
+    <div class="panel">
+      <h2>Market &amp; Timeframe Comparison</h2>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Target</th><th>Instrument</th><th class="num">Bars</th>
+              <th class="num">Net Profit</th><th class="num">Sharpe</th>
+              <th class="num">PF</th><th class="num">Calmar</th>
+              <th class="num">Max DD%</th><th class="num">Win Rate</th>
+              <th class="num">Trades</th><th class="num">Sharpe Ret.</th>
+            </tr>
+          </thead>
+          <tbody>{"".join(rows_html)}</tbody>
+        </table>
+      </div>
+    </div>
+    """
+    return kpi_html + chart_html + table_html
+
+
+def build_cross_validation_html(
+    cv_data: dict[str, Any],
+    genome: dict[str, Any],
+    title: str = "HelixQuant Cross-Market / Cross-Timeframe Validation",
+    include_plotlyjs: bool | str = True,
+) -> str:
+    plotly_state = {"emitted": False}
+    risk = genome.get("risk", {})
+    body = (
+        f"<div class='panel'><h2>Strategy Rules ({html.escape(str(genome.get('direction', '')))})</h2>"
+        f"<p><b>Entry Long:</b></p><pre>{html.escape(expr_to_pseudocode(genome.get('entry_long')))}</pre>"
+        f"<p><b>Entry Short:</b></p><pre>{html.escape(expr_to_pseudocode(genome.get('entry_short')))}</pre>"
+        f"<p><b>SL:</b> {html.escape(format_stop_spec(risk.get('stop_loss')))} | "
+        f"<b>TP:</b> {html.escape(format_stop_spec(risk.get('take_profit')))}</p></div>"
+        + _render_cross_validation_section_html(
+            cv_data=cv_data,
+            initial_capital=float(cv_data.get("initial_capital", 25000.0)),
+            include_plotlyjs=include_plotlyjs,
+            plotly_state=plotly_state,
+        )
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>{html.escape(title)}</title>
+  <style>
+    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#f8fafc; color:#0f172a; }}
+    .wrap {{ max-width:1280px; margin:0 auto; padding:24px; }}
+    .panel {{ background:#fff; border:1px solid #e2e8f0; border-radius:12px; padding:18px; margin-bottom:16px; }}
+    .kpi-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; }}
+    .kpi {{ background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:12px; }}
+    .kpi .label {{ font-size:11px; text-transform:uppercase; color:#64748b; font-weight:600; }}
+    .kpi .value {{ font-size:20px; font-weight:700; margin-top:4px; }}
+    table {{ width:100%; border-collapse:collapse; font-size:13px; }}
+    th, td {{ padding:8px 10px; border-bottom:1px solid #e2e8f0; text-align:left; }}
+    .num {{ text-align:right; }}
+    pre {{ background:#0f172a; color:#e2e8f0; padding:12px; border-radius:8px; overflow:auto; font-size:12px; }}
+  </style>
+</head>
+<body><div class="wrap"><h1>{html.escape(title)}</h1>{body}</div></body>
+</html>"""
+
+
 def _render_walk_forward_section_html(
     wf_data: dict[str, Any],
     initial_capital: float,
@@ -751,6 +926,7 @@ def _render_strategy_section_html(
     strat_uid: str = "main",
     benchmarks: dict[str, Any] | None = None,
     walk_forward: dict[str, Any] | None = None,
+    cross_validation: dict[str, Any] | None = None,
 ) -> str:
     risk = genome.get("risk", {})
     sess = genome.get("session", {})
@@ -817,6 +993,20 @@ def _render_strategy_section_html(
                 plotly_state=plotly_state,
             )
             sub_panels.append(f'<div id="{wf_sub_id}" class="subtab-panel">{wf_body}</div>')
+
+        if cross_validation:
+            cv_sub_id = f"subtab-{strat_uid}-cv"
+            sub_btns.append(
+                f'<button class="subtab-btn" data-subtab="{cv_sub_id}" '
+                f'onclick="openSubTab(\'subgrp-{strat_uid}\', \'{cv_sub_id}\')">Cross-Market</button>'
+            )
+            cv_body = _render_cross_validation_section_html(
+                cv_data=cross_validation,
+                initial_capital=initial_capital,
+                include_plotlyjs=include_plotlyjs,
+                plotly_state=plotly_state,
+            )
+            sub_panels.append(f'<div id="{cv_sub_id}" class="subtab-panel">{cv_body}</div>')
 
         return (
             rules_html
@@ -949,6 +1139,7 @@ def build_html_report(
                 strat_uid=f"s{rank}",
                 benchmarks=s.get("benchmarks"),
                 walk_forward=s.get("walk_forward"),
+                cross_validation=s.get("cross_validation"),
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
 

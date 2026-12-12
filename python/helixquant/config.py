@@ -740,6 +740,34 @@ def _merge_island_grammar(base_grammar: dict[str, Any], override: dict[str, Any]
     return GrammarModel(**merged)
 
 
+class CrossValidationTargetModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    instrument: str | InstrumentConfig = "MES"
+    csv_path: str
+    symbol: str | None = None
+
+    def resolve_instrument(self, instruments_yaml: Path | None = None) -> InstrumentConfig:
+        if isinstance(self.instrument, InstrumentConfig):
+            return self.instrument
+        presets = load_instrument_presets(instruments_yaml)
+        key = self.instrument.upper()
+        if key not in presets:
+            raise ValueError(
+                f"Unknown cross_validation target instrument preset '{self.instrument}'. Available: {list(presets)}"
+            )
+        return presets[key]
+
+
+class CrossValidationModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: bool = False
+    align_dates: bool = True
+    targets: list[CrossValidationTargetModel] = Field(default_factory=list)
+
+
 class RunConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -758,6 +786,7 @@ class RunConfig(BaseModel):
     monte_carlo: MonteCarloModel = Field(default_factory=MonteCarloModel)
     sensitivity: SensitivityModel = Field(default_factory=SensitivityModel)
     benchmarks: BenchmarksModel = Field(default_factory=BenchmarksModel)
+    cross_validation: CrossValidationModel = Field(default_factory=CrossValidationModel)
     top_n_strategies: int = Field(default=5, ge=1, le=50)
     top_n_dedup_rules: bool = True
     top_n_max_correlation: float | None = Field(default=0.85, gt=0.0, le=1.0)
@@ -1015,6 +1044,14 @@ def validate_run_config_environment(
                     f"Row count mismatch: data.csv_path has {csv_info.get('rows')} rows, "
                     f"but data.synthetic_bank_path ({bank_p}) has {bank_meta.get('rows')} rows."
                 )
+
+        if cfg.cross_validation.enabled:
+            for tgt in cfg.cross_validation.targets:
+                tgt.resolve_instrument(instruments_yaml)
+                t_path = Path(tgt.csv_path)
+                if not t_path.is_file():
+                    raise FileNotFoundError(f"cross_validation target csv_path not found: {t_path}")
+                engine.inspect_csv(str(t_path), tgt.symbol)
 
     return {
         "experiment_name": cfg.experiment_name,

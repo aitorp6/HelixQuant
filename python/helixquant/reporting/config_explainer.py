@@ -545,6 +545,7 @@ def build_config_explanation_html(
               <tr><th>Val Filters (enabled={cfg.validation.filters.enabled})</th><td>min_trades={cfg.validation.filters.min_trades}, max_dd={cfg.validation.filters.max_drawdown_pct}%, min_pf={cfg.validation.filters.min_profit_factor} | synth={synth_val.enabled} (max_z={synth_val.max_zscore}, q={synth_val.min_pf_quantile})</td></tr>
               <tr><th>Monte Carlo</th><td>enabled={cfg.monte_carlo.enabled} ({cfg.monte_carlo.simulations} sims, ruin_dd={cfg.monte_carlo.ruin_dd_pct}%, skip={cfg.monte_carlo.trade_skip_prob})</td></tr>
               <tr><th>Sensitivity &amp; Benchmarks</th><td>sensitivity={cfg.sensitivity.enabled} ({cfg.sensitivity.perturbation_pcts}) | benchmarks={cfg.benchmarks.enabled} (DSR={cfg.benchmarks.include_dsr}, B&amp;H={cfg.benchmarks.include_buy_and_hold}, RandEntry={cfg.benchmarks.include_random_entry}×{cfg.benchmarks.random_entry_simulations})</td></tr>
+              <tr><th>Cross-Market / TF</th><td>enabled={cfg.cross_validation.enabled} (align_dates={cfg.cross_validation.align_dates}, targets={len(cfg.cross_validation.targets)})</td></tr>
             </tbody>
           </table>
         </div>

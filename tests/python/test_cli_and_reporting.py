@@ -1321,6 +1321,99 @@ def test_walk_forward_experiment_artifacts_and_report(tmp_path):
     assert res_rep.exit_code == 0, res_rep.stdout
 
 
+def test_run_experiment_with_cross_validation_subtab_and_cli(tmp_path):
+    from helixquant.config import (
+        BacktestModel,
+        BenchmarksModel,
+        CrossValidationModel,
+        CrossValidationTargetModel,
+        DataConfig,
+        EvolutionModel,
+        InSampleModel,
+        MonteCarloModel,
+        RunConfig,
+        SensitivityModel,
+        TestModel,
+        ValidationModel,
+    )
+    from helixquant.runner import run_experiment
+
+    src = ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"
+    csv_path = tmp_path / "mini_cv.csv"
+    with src.open("r", encoding="utf-8") as fin, csv_path.open("w", encoding="utf-8") as fout:
+        for i, line in enumerate(fin):
+            if i >= 1201:
+                break
+            fout.write(line)
+
+    cfg = RunConfig(
+        experiment_name="cv_subtab_test",
+        output_dir=str(tmp_path / "runs"),
+        instrument="MNQ",
+        data=DataConfig(csv_path=str(csv_path)),
+        backtest=BacktestModel(warmup_bars=20),
+        in_sample=InSampleModel(pct=0.6),
+        validation=ValidationModel(enabled=True, pct=0.2),
+        test=TestModel(enabled=True, show_in_report=False),
+        evolution=EvolutionModel(population_size=6, generations=2, elite_count=1, hall_of_fame_size=2, seed=42),
+        monte_carlo=MonteCarloModel(enabled=False),
+        sensitivity=SensitivityModel(enabled=False),
+        benchmarks=BenchmarksModel(enabled=False),
+        cross_validation=CrossValidationModel(
+            enabled=True,
+            align_dates=True,
+            targets=[
+                CrossValidationTargetModel(name="MES 15m", instrument="MES", csv_path=str(csv_path)),
+                CrossValidationTargetModel(name="M2K 15m", instrument="M2K", csv_path=str(csv_path)),
+            ],
+        ),
+        top_n_strategies=1,
+        export_formats=["json"],
+        plotly_include_js=False,
+    )
+    run_dir = run_experiment(cfg)
+    cv_json_path = run_dir / "strategies" / "rank_01" / "cross_validation.json"
+    assert cv_json_path.is_file()
+    cv_data = json.loads(cv_json_path.read_text(encoding="utf-8"))
+    assert cv_data["targets_evaluated"] == 2
+    assert cv_data["align_dates"] is True
+    assert all(t["bars"] <= 965 for t in cv_data["targets"])  # 80% of 1200 bars (OOS Lockbox respected)
+
+    html_text = (run_dir / "report.html").read_text(encoding="utf-8")
+    assert "Cross-Market</button>" in html_text
+    assert "Market &amp; Timeframe Comparison" in html_text
+
+    # Standalone `helixquant cross-validate` CLI test
+    out_html = tmp_path / "cv_cli.html"
+    out_json = tmp_path / "cv_cli.json"
+    res_cli = CliRunner().invoke(
+        app,
+        [
+            "cross-validate",
+            str(run_dir / "best_genome.json"),
+            "--target",
+            f"MES_15m=MES:{csv_path}",
+            "--target",
+            f"M2K:{csv_path}",
+            "--csv",
+            str(csv_path),
+            "--instrument",
+            "MNQ",
+            "--warmup-bars",
+            "20",
+            "-o",
+            str(out_html),
+            "--json-out",
+            str(out_json),
+        ],
+    )
+    assert res_cli.exit_code == 0, res_cli.stdout
+    assert out_html.is_file() and out_json.is_file()
+    cli_cv = json.loads(out_json.read_text(encoding="utf-8"))
+    assert cli_cv["targets_evaluated"] == 2
+    assert "Cross-Market / Cross-Timeframe Validation" in out_html.read_text(encoding="utf-8")
+
+
 def test_sensitivity_six_metrics_and_global_summary_ranking_metric():
     from helixquant.reporting import build_html_report
     from helixquant.reporting.charts import build_sensitivity_chart

@@ -56,6 +56,16 @@ Implemented in `crates/genetic_core/src/validation/monte_carlo.rs` and paralleli
 
 ---
 
+## Cross-Market & Cross-Timeframe Validation
+
+Tests whether an evolved strategy's edge transfers across correlated instruments (e.g., `MNQ` → `MES`, `M2K`) or adjacent timeframes (`5m` ↔ `15m` ↔ `60m`) without re-optimizing rules or stops:
+
+- **In `helixquant run` (`cross_validation.enabled: true`):** Evaluates each Top-N strategy against `cross_validation.targets`, saves `strategies/rank_XX/cross_validation.json`, and renders a **`Cross-Market` sub-tab** in `report.html` with normalized `%` return curves, Sharpe retention, and a `PASS` / `MIXED` / `FAIL` verdict.
+- **OOS Lockbox safe:** When `align_dates: true` and `test.show_in_report` is `false`, target CSVs are sliced to the same timestamp window as `Train + Val`.
+- **Standalone CLI:** Run `helixquant cross-validate <genome.json> --target MES:data/local/MES_PriceData_15min.csv ...` anytime on saved strategies.
+
+---
+
 ## Parameter Sensitivity Analysis
 
 `crates/genetic_core/src/validation/sensitivity.rs` perturbs the selected strategy by `perturbation_pcts` (default `[-20%, -10%, +10%, +20%]`) across two dimensions independently:

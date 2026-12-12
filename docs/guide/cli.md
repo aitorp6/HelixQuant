@@ -157,6 +157,20 @@ helixquant report RUN_DIR --hide-oos
 
 ---
 
+## `helixquant cross-validate`
+
+Re-evaluates any saved `genome.json` (with fixed rules and stops) across multiple correlated instruments or adjacent timeframes without re-optimizing:
+
+```bash
+helixquant cross-validate GENOME_PATH \
+  --target MES_15m=MES:data/local/MES_PriceData_15min.csv \
+  --target M2K_15m=M2K:data/local/M2K_PriceData_15min.csv \
+  --csv data/local/MNQ_PriceData_15min.csv --instrument MNQ \
+  -o cross_report.html --json-out cross_report.json
+```
+
+---
+
 ## `helixquant verify-methodology`
 
 Aggregates **blind Rank #1 Out-of-Sample outcomes** across multiple independent random seeds without revealing individual strategies or run names (see [Research Methodology & OOS Lockbox](methodology.md)):

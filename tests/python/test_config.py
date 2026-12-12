@@ -466,3 +466,43 @@ def test_max_seed_retries_supports_unlimited_and_unbounded_ints():
 
     with pytest.raises(ValidationError):
         RunConfig(data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"), max_seed_retries=-1)
+
+
+def test_cross_validation_config_and_env_validation(tmp_path):
+    from helixquant.config import (
+        CrossValidationModel,
+        CrossValidationTargetModel,
+        DataConfig,
+        RunConfig,
+        validate_run_config_environment,
+    )
+
+    rc = RunConfig(
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")),
+        cross_validation=CrossValidationModel(
+            enabled=True,
+            align_dates=True,
+            targets=[
+                CrossValidationTargetModel(
+                    name="MES 15m",
+                    instrument="MES",
+                    csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"),
+                )
+            ],
+        ),
+    )
+    assert rc.cross_validation.targets[0].resolve_instrument(ROOT / "configs" / "instruments.yaml").symbol == "MES"
+    meta = validate_run_config_environment(rc, check_csv=True, instruments_yaml=ROOT / "configs" / "instruments.yaml")
+    assert meta["instrument"] == "MES"
+
+    rc_bad = RunConfig(
+        data=DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")),
+        cross_validation=CrossValidationModel(
+            enabled=True,
+            targets=[
+                CrossValidationTargetModel(instrument="MES", csv_path=str(tmp_path / "missing.csv"))
+            ],
+        ),
+    )
+    with pytest.raises(FileNotFoundError):
+        validate_run_config_environment(rc_bad, check_csv=True, instruments_yaml=ROOT / "configs" / "instruments.yaml")

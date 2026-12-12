@@ -52,7 +52,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
   - Honor `walk_forward.enabled: true` directly inside `helixquant run` (adding a per-strategy `Walk-Forward` sub-tab inside each Top-N strategy tab, respecting OOS lockbox boundaries).
   - Add per-fold IS vs. OOS summary table, `WFE` KPI card, IS vs. OOS fold chart & per-fold rules, `report_payload.json` persistence, `initial_capital` in `summary.json`, and automatic `exports/` in `helixquant walk-forward`.
 - [ ] **Walk-Forward Matrix:** Grid evaluation across multiple `(n_splits, train_ratio)` combinations plus side-by-side Rolling vs. Anchored comparison.
-- [ ] **Cross-Market & Cross-Timeframe Validation:** Automatically re-test top evolved strategies on correlated instruments (e.g., `MNQ` → `MES`, `NQ`, `ES`) or adjacent timeframes (`5m` ↔ `15m`) to reject curve-fitted rules.
+- [x] **Cross-Market & Cross-Timeframe Validation:** Automatically re-test top evolved strategies on correlated instruments (e.g., `MNQ` → `MES`, `M2K`) or adjacent timeframes (`5m` ↔ `15m` ↔ `60m`) via `cross_validation:` in YAML (`Cross-Market` sub-tab in `report.html`) and standalone `helixquant cross-validate` CLI.
 - [x] **Multiple-Testing & Overfitting Statistics (DSR / PSR & Benchmarks):**
   - [x] **Deflated Sharpe Ratio (DSR)** and **Probabilistic Sharpe Ratio (PSR)** adjusted for `total_evaluations`.
   - [ ] **Combinatorial Purged Cross-Validation (CPCV)** and **Probability of Backtest Overfitting (PBO)**.

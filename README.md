@@ -203,6 +203,9 @@ helixquant show runs/<run_dir>
 # Re-run a saved genome on any CSV dataset
 helixquant backtest runs/<run_dir>/best_genome.json --csv data/MNQ_15min_2024_2026_sample.csv --instrument MNQ
 
+# Cross-validate a saved genome across correlated markets or timeframes
+helixquant cross-validate runs/<run_dir>/best_genome.json --target MES:data/local/MES_PriceData_15min.csv --target M2K:data/local/M2K_PriceData_15min.csv -o cross_report.html
+
 # Regenerate the HTML report from saved payload
 helixquant report runs/<run_dir>
 
@@ -393,6 +396,11 @@ benchmarks:
   include_random_entry: true
   include_dsr: true
   seed: 42
+
+cross_validation:
+  enabled: false
+  align_dates: true
+  targets: []              # e.g. [{ name: "MES 15m", instrument: MES, csv_path: data/local/MES_PriceData_15min.csv }]
 
 top_n_strategies: 5      # Save & render tabs for the top N strategies (1..50)
 top_n_dedup_rules: true  # Deduplicate Top-N by rule_hash

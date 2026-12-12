@@ -149,6 +149,11 @@ sensitivity:
   enabled: true
   perturbation_pcts: [-0.2, -0.1, 0.1, 0.2]
 
+cross_validation:
+  enabled: false
+  align_dates: true
+  targets: []              # List of { name, instrument, csv_path, symbol? }
+
 reporting:
   show_oos: false        # OOS Lockbox Mode: hide Test metrics/equity/trades by default
 

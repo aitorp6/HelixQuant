@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 import yaml
 
 from helixquant import engine
@@ -360,6 +361,128 @@ def _rank_hof_candidates(
             ranked_rows.sort(key=lambda r: (r[0], r[1], r[2]), reverse=True)
 
     return ranked_rows, required_tier, using_filters
+
+
+def _find_csv_ts_range(csv_path: str, first_ts: int, last_ts: int) -> tuple[int, int]:
+    """Return [start_idx, end_idx) in csv_path whose timestamps fall within [first_ts, last_ts]."""
+    df = pd.read_csv(csv_path, usecols=["Time"])
+    ts = pd.to_datetime(df["Time"], format="mixed", utc=True).dt.as_unit("s").astype("int64")
+    arr = ts.to_numpy()
+    start_idx = int(np.searchsorted(arr, first_ts, side="left"))
+    end_idx = int(np.searchsorted(arr, last_ts, side="right"))
+    return start_idx, end_idx
+
+
+def evaluate_cross_validation(
+    *,
+    genome: dict[str, Any],
+    baseline_label: str,
+    baseline_metrics: dict[str, Any],
+    baseline_equity: list[dict[str, Any]],
+    baseline_instrument: dict[str, Any],
+    targets: list[dict[str, Any]],
+    initial_capital: float,
+    contracts: int,
+    warmup_bars: int,
+    date_window: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    """Evaluate a fixed genome across multiple target markets/timeframes."""
+    base_sharpe = float(baseline_metrics.get("sharpe", 0.0))
+    base_pf = float(baseline_metrics.get("profit_factor", 0.0))
+    target_results: list[dict[str, Any]] = []
+
+    for tgt in targets:
+        t_name = str(tgt.get("name") or tgt["instrument"]["symbol"])
+        t_inst = tgt["instrument"]
+        t_csv = str(tgt["csv_path"])
+        t_sym = tgt.get("symbol")
+
+        s_idx, e_idx = 0, None
+        if date_window is not None:
+            s_idx, e_idx = _find_csv_ts_range(t_csv, date_window[0], date_window[1])
+            if e_idx - s_idx <= warmup_bars + 10:
+                target_results.append(
+                    {
+                        "name": t_name,
+                        "instrument": t_inst.get("symbol"),
+                        "csv_path": t_csv,
+                        "status": "insufficient_overlap",
+                        "bars": max(0, e_idx - s_idx),
+                        "metrics": None,
+                        "equity_curve": [],
+                        "sharpe_retention": None,
+                        "pf_retention": None,
+                    }
+                )
+                continue
+
+        t_bt_cfg = {
+            "instrument": t_inst,
+            "initial_capital": float(initial_capital),
+            "contracts": int(contracts),
+            "warmup_bars": int(warmup_bars),
+            "record_trades": False,
+            "record_equity": True,
+        }
+        res = engine.run_backtest(t_csv, genome, t_bt_cfg, s_idx, e_idx, t_sym)
+        m = res["metrics"]
+        eq = res.get("equity_curve") or []
+        s_ret = (float(m.get("sharpe", 0.0)) / base_sharpe) if abs(base_sharpe) > 1e-6 else None
+        pf_ret = (float(m.get("profit_factor", 0.0)) / base_pf) if abs(base_pf) > 1e-6 else None
+        bars_count = (int(e_idx) - int(s_idx)) if e_idx is not None else len(eq)
+        target_results.append(
+            {
+                "name": t_name,
+                "instrument": t_inst.get("symbol"),
+                "csv_path": t_csv,
+                "status": "ok",
+                "bars": bars_count,
+                "metrics": m,
+                "equity_curve": eq,
+                "sharpe_retention": s_ret,
+                "pf_retention": pf_ret,
+            }
+        )
+
+    evaluated = [r for r in target_results if r["status"] == "ok" and r["metrics"] is not None]
+    profitable = [
+        r
+        for r in evaluated
+        if float(r["metrics"].get("net_profit", 0.0)) > 0.0
+        and float(r["metrics"].get("profit_factor", 0.0)) > 1.0
+    ]
+    rets = [r["sharpe_retention"] for r in evaluated if r["sharpe_retention"] is not None]
+    avg_sharpe = (
+        sum(float(r["metrics"].get("sharpe", 0.0)) for r in evaluated) / len(evaluated)
+        if evaluated
+        else 0.0
+    )
+    avg_ret = (sum(rets) / len(rets)) if rets else None
+    if not evaluated:
+        verdict = "NO_DATA"
+    elif len(profitable) * 2 >= len(evaluated) and len(profitable) >= 1:
+        verdict = "PASS"
+    elif len(profitable) >= 1:
+        verdict = "MIXED"
+    else:
+        verdict = "FAIL"
+
+    return {
+        "baseline": {
+            "name": baseline_label,
+            "instrument": baseline_instrument.get("symbol"),
+            "metrics": baseline_metrics,
+            "equity_curve": baseline_equity,
+        },
+        "initial_capital": float(initial_capital),
+        "align_dates": date_window is not None,
+        "targets_evaluated": len(evaluated),
+        "profitable_targets": len(profitable),
+        "avg_sharpe": avg_sharpe,
+        "avg_sharpe_retention": avg_ret,
+        "verdict": verdict,
+        "targets": target_results,
+    }
 
 
 def _evaluate_strategy_walk_forward(
@@ -853,6 +976,51 @@ def run_experiment(
             if wf_strat_res is not None:
                 _save_json(strat_dir / "walk_forward.json", wf_strat_res)
 
+        cv_strat_res = None
+        if cfg.cross_validation.enabled and cfg.cross_validation.targets:
+            base_eq = list(train_bt.get("equity_curve") or [])
+            base_m = train_bt["metrics"]
+            base_lbl = "Train (IS)"
+            if val_bt is not None:
+                offset = float(train_bt["metrics"].get("net_profit", 0.0))
+                base_eq = base_eq + [{**p, "equity": float(p["equity"]) + offset} for p in (val_bt.get("equity_curve") or [])]
+                base_m = val_bt["metrics"]
+                base_lbl = "Validation (OOS)"
+            if show_oos and test_bt is not None:
+                offset = float(train_bt["metrics"].get("net_profit", 0.0)) + (
+                    float(val_bt["metrics"].get("net_profit", 0.0)) if val_bt is not None else 0.0
+                )
+                base_eq = base_eq + [{**p, "equity": float(p["equity"]) + offset} for p in (test_bt.get("equity_curve") or [])]
+                base_m = test_bt["metrics"]
+                base_lbl = "Test (OOS)"
+            date_win = (
+                (int(base_eq[0]["timestamp"]), int(base_eq[-1]["timestamp"]))
+                if (cfg.cross_validation.align_dates and base_eq)
+                else None
+            )
+            cv_targets = [
+                {
+                    "name": tgt.name or tgt.resolve_instrument().symbol,
+                    "instrument": tgt.resolve_instrument().model_dump(),
+                    "csv_path": tgt.csv_path,
+                    "symbol": tgt.symbol,
+                }
+                for tgt in cfg.cross_validation.targets
+            ]
+            cv_strat_res = evaluate_cross_validation(
+                genome=genome,
+                baseline_label=f"{inst.symbol} ({base_lbl})",
+                baseline_metrics=base_m,
+                baseline_equity=base_eq,
+                baseline_instrument=inst.model_dump(),
+                targets=cv_targets,
+                initial_capital=cfg.backtest.initial_capital,
+                contracts=cfg.backtest.contracts,
+                warmup_bars=cfg.backtest.warmup_bars,
+                date_window=date_win,
+            )
+            _save_json(strat_dir / "cross_validation.json", cv_strat_res)
+
         top_strategies.append(
             {
                 "rank": rank_idx,
@@ -873,6 +1041,7 @@ def run_experiment(
                 "synthetic_summary": synth_summary,
                 "split_bundles": split_bundles,
                 "walk_forward": wf_strat_res,
+                "cross_validation": cv_strat_res,
             }
         )
         train_bench = (split_bundles.get("train") or {}).get("benchmarks") or {}
