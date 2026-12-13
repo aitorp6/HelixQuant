@@ -121,6 +121,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 - [ ] **Binary / Parquet Dataset Caching & Auto-Resampling:** Cache parsed OHLCV datasets for instant startup and resample raw lower-timeframe data (e.g., `1m` → `5m`, `15m`, `60m`, `Daily`) on the fly.
 - [ ] **Economic News Blackout Filter:** Optional macro-event calendar CSV (FOMC, CPI, NFP) to block new entries or flatten positions around scheduled volatility spikes.
 - [ ] **Verify Synthetic Generation Against Original HTML:** Cross-check `.hqsynth` synthetic curve generation and statistical checks against the original reference HTML (`synthetic_vs_original.html`).
+- [ ] **MT5 CSV Export Support (`<DATE>\t<TIME>...`):** Support MetaTrader 5 tab/semicolon-separated OHLCV exports directly in `crates/genetic_core/src/data/csv_loader.rs`.
 
 ---
 
