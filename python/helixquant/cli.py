@@ -397,15 +397,22 @@ def _print_run_summary_banner(cfg: RunConfig, mode_label: str) -> None:
         fit_detail = ", ".join(f"{o.metric}({o.direction[:3]})" for o in fit.nsga2_objectives)
 
     eod_str = _fmt_hhmm(gram.eod_flat_min) if gram.eod_flat_min is not None else "none"
-    session_str = f"{_fmt_hhmm(gram.entry_start_min)}-{_fmt_hhmm(gram.entry_end_min)} (eod_flat={eod_str})"
+    if gram.entry_windows:
+        win_str = ", ".join(f"{_fmt_hhmm(s)}-{_fmt_hhmm(e)}" for s, e in gram.entry_windows)
+    else:
+        win_str = f"{_fmt_hhmm(gram.entry_start_min)}-{_fmt_hhmm(gram.entry_end_min)}"
+    max_bars_str = f" | max_bars={gram.max_bars_range}" if gram.max_bars_range else ""
+    session_str = f"{win_str} (eod_flat={eod_str}{max_bars_str})"
 
     grid = Table.grid(padding=(0, 2))
     grid.add_column(style="bold cyan", no_wrap=True)
     grid.add_column()
-    grid.add_row("Experiment:", f"{cfg.experiment_name} ({mode_label}) | Instrument: {inst_label} x{cfg.backtest.contracts} (${cfg.backtest.initial_capital:,.0f})")
-    grid.add_row("Evolution:", f"{evo.generations} generations | pop={pop_str} | elites={evo.elite_count} | HoF={evo.hall_of_fame_size}")
-    grid.add_row("Operators:", f"cx={evo.crossover_prob:.2f} | mut={evo.mutation_prob:.2f} | tourn={evo.tournament_size} | fresh_blood={fb_str} | stagnation={stag_str}")
-    grid.add_row("Islands:", islands_str)
+    grid.add_row(
+        "Experiment:",
+        f"[bold]{cfg.experiment_name}[/bold] ({mode_label}) | {inst_label} x{cfg.backtest.contracts} (${cfg.backtest.initial_capital:,.0f})",
+    )
+    synth_bank_str = f" | synth={Path(cfg.data.synthetic_bank_path).name}" if cfg.data.synthetic_bank_path else ""
+    grid.add_row("Data:", f"{cfg.data.csv_path}{synth_bank_str}")
     is_flt = cfg.in_sample.filters
     val_cfg = cfg.validation
     val_label = (
@@ -418,22 +425,32 @@ def _print_run_summary_banner(cfg: RunConfig, mode_label: str) -> None:
         if (cfg.test.enabled and cfg.test.show_in_report)
         else ("lockbox" if cfg.test.enabled else "disabled")
     )
-    grid.add_row(
-        "Stages:",
-        f"IS={cfg.in_sample.pct:.0%} | Val={val_label} | Test={test_label}",
-    )
+    grid.add_row("Splits:", f"IS={cfg.in_sample.pct:.0%} | Val={val_label} | Test={test_label}")
+    grid.add_row("Grammar:", f"{gram.direction} | depth={gram.max_depth} | nodes={gram.max_nodes} | shift={gram.max_shift}")
+    grid.add_row("Session:", session_str)
+    grid.add_row("Evolution:", f"{evo.generations} generations | pop={pop_str} | elites={evo.elite_count} | HoF={evo.hall_of_fame_size}")
+    grid.add_row("Operators:", f"cx={evo.crossover_prob:.2f} | mut={evo.mutation_prob:.2f} | tourn={evo.tournament_size} | fresh_blood={fb_str} | stagnation={stag_str}")
+    grid.add_row("Islands:", islands_str)
     grid.add_row(
         "Fitness:",
         f"{fit.mode} [{fit_detail}] | min_trades={is_flt.min_trades} | max_dd={is_flt.max_drawdown_pct:g}%",
     )
-    grid.add_row("Grammar:", f"{gram.direction} | depth={gram.max_depth} | nodes={gram.max_nodes} | session={session_str}")
+    retry_cap = str(cfg.max_seed_retries) if cfg.max_seed_retries is not None else "∞"
+    retry_str = f"on (max {retry_cap})" if cfg.retry_until_top_n else "off"
+    wf_str = f"on ({cfg.walk_forward.n_splits}f)" if cfg.walk_forward.enabled else "off"
+    cv_str = f"on ({len(cfg.cross_validation.targets)})" if cfg.cross_validation.enabled else "off"
+    mc_str = f"{cfg.monte_carlo.simulations}" if cfg.monte_carlo.enabled else "off"
+    grid.add_row(
+        "Validation:",
+        f"Top-{cfg.top_n_strategies} | retry={retry_str} | WF={wf_str} | Cross={cv_str} | MC={mc_str}",
+    )
     if mode_label == "Walk-Forward":
         wf = cfg.walk_forward
         wf_type = "anchored" if wf.anchored else "rolling"
         grid.add_row("Walk-Forward:", f"{wf.n_splits} splits | {wf_type} | train_ratio={wf.train_ratio:.0%}")
     grid.add_row("Seeds:", f"evolution={evo.seed} | monte_carlo={cfg.monte_carlo.seed}")
 
-    console.print(Panel(grid, title=f"[bold]HelixQuant — {mode_label}[/bold]", border_style="cyan"))
+    console.print(Panel(grid, title=f"[bold]HelixQuant — {mode_label}[/bold]", border_style="cyan", expand=False))
 
 
 _LIVE_METRIC_LABELS: dict[str, str] = {
@@ -535,6 +552,16 @@ def run(
         TextColumn("{task.completed}/{task.total}"),
         console=console,
     ) as progress:
+        cap_str = str(cfg.max_seed_retries) if cfg.max_seed_retries is not None else "∞"
+        seed_task_id = (
+            progress.add_task(
+                f"[cyan]Seed 1/{cap_str}[/cyan] | Passing: 0/{cfg.top_n_strategies} | Seed: {cfg.evolution.seed}",
+                total=cfg.top_n_strategies,
+                completed=0,
+            )
+            if cfg.retry_until_top_n
+            else None
+        )
         task_id = progress.add_task(f"Evolving {cfg.experiment_name}...", total=cfg.evolution.generations)
 
         def _on_gen(stats: dict) -> None:
@@ -553,11 +580,14 @@ def run(
             target: int,
             new_seed: int,
         ) -> None:
-            cap_str = str(max_retries) if max_retries is not None else "∞"
-            progress.console.print(
-                f"[yellow]Retry {attempt}/{cap_str}:[/yellow] {found}/{target} passing strategies — "
-                f"running fresh seed {new_seed}..."
-            )
+            cap_lbl = str(max_retries) if max_retries is not None else "∞"
+            if seed_task_id is not None:
+                progress.update(
+                    seed_task_id,
+                    completed=found,
+                    total=target,
+                    description=f"[yellow]Retry {attempt}/{cap_lbl}[/yellow] | Passing: {found}/{target} | Seed: {new_seed}",
+                )
             progress.reset(task_id, total=cfg.evolution.generations)
 
         run_dir = run_experiment(cfg, on_generation=_on_gen, on_retry=_on_retry)

@@ -520,6 +520,10 @@ def test_pre_run_summary_banner():
         assert "osc(pop=20, gen0=100)" in out
         assert "star, clone" in out
         assert "evolution=777" in out
+        assert "Data:" in out
+        assert "Splits:" in out
+        assert "Session:" in out
+        assert "Validation:" in out
     finally:
         cli_mod.console = orig_console
 
