@@ -43,8 +43,10 @@ pub struct SyntheticConfig {
     pub acf_ret_min: f64,
     #[serde(default = "default_acf_sq")]
     pub acf_sq_min: f64,
-    #[serde(default = "default_max_attempts")]
+    #[serde(default = "default_max_attempts", deserialize_with = "deserialize_max_attempts")]
     pub max_attempts: usize,
+    #[serde(default = "default_max_attempts")]
+    pub seed_attempt_limit: usize,
 }
 
 fn default_keep() -> f64 { 0.85 }
@@ -52,6 +54,14 @@ fn default_ks_p() -> f64 { KS_P }
 fn default_acf_ret() -> f64 { ACF_RET }
 fn default_acf_sq() -> f64 { ACF_SQ }
 fn default_max_attempts() -> usize { MAX_ATTEMPTS }
+
+fn deserialize_max_attempts<'de, D>(deserializer: D) -> std::result::Result<usize, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let opt = Option::<usize>::deserialize(deserializer)?;
+    Ok(opt.unwrap_or(0))
+}
 
 impl Default for SyntheticConfig {
     fn default() -> Self {
@@ -63,6 +73,7 @@ impl Default for SyntheticConfig {
             acf_ret_min: default_acf_ret(),
             acf_sq_min: default_acf_sq(),
             max_attempts: default_max_attempts(),
+            seed_attempt_limit: default_max_attempts(),
         }
     }
 }
@@ -468,18 +479,19 @@ pub fn valid_synthetic_with_config(
     evaluate_synthetic_quality(y, ctx, cfg).0
 }
 
-pub fn make_synthetic_with_quality(
+pub fn make_synthetic_with_limit(
     s: &MarketData,
     ctx: &SynthContext,
     cfg: &SyntheticConfig,
     seed_base: u32,
     k: u32,
+    attempt_limit: usize,
 ) -> (Option<MarketData>, usize, Option<SyntheticQuality>) {
     let mut rng = Mulberry32::new(seed_base.wrapping_add(k));
     let mut attempts = 0usize;
     let mut last_quality = None;
 
-    while attempts < cfg.max_attempts {
+    while attempts < attempt_limit {
         attempts += 1;
         let y = one_synthetic(s, ctx, cfg.keep, cfg.swap_mode, cfg.tick_size, &mut rng);
         let (passed, quality) = evaluate_synthetic_quality(&y, ctx, cfg);
@@ -489,6 +501,21 @@ pub fn make_synthetic_with_quality(
         }
     }
     (None, attempts, last_quality)
+}
+
+pub fn make_synthetic_with_quality(
+    s: &MarketData,
+    ctx: &SynthContext,
+    cfg: &SyntheticConfig,
+    seed_base: u32,
+    k: u32,
+) -> (Option<MarketData>, usize, Option<SyntheticQuality>) {
+    let limit = if cfg.max_attempts == 0 {
+        cfg.seed_attempt_limit.max(1)
+    } else {
+        cfg.max_attempts
+    };
+    make_synthetic_with_limit(s, ctx, cfg, seed_base, k, limit)
 }
 
 pub fn make_synthetic(
@@ -513,29 +540,80 @@ where
     F: Fn(&SyntheticProgressEvent) + Sync + Send,
 {
     let ctx = SynthContext::new(s);
-    let completed = AtomicUsize::new(0);
     let cb_lock = Mutex::new(on_curve);
-    (0..count as u32)
-        .into_par_iter()
-        .map(|k| {
-            let curve_index = k + 1;
-            let (synth, attempts, quality) =
-                make_synthetic_with_quality(s, &ctx, cfg, seed_base, curve_index);
-            let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
-            let evt = SyntheticProgressEvent {
-                completed: done,
-                total: count,
-                curve_index,
-                passed: synth.is_some(),
-                attempts,
-                quality,
-            };
-            if let Ok(cb) = cb_lock.lock() {
-                cb(&evt);
+
+    if cfg.max_attempts > 0 {
+        let completed = AtomicUsize::new(0);
+        return (0..count as u32)
+            .into_par_iter()
+            .map(|k| {
+                let curve_index = k + 1;
+                let (synth, attempts, quality) =
+                    make_synthetic_with_limit(s, &ctx, cfg, seed_base, curve_index, cfg.max_attempts);
+                let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+                let evt = SyntheticProgressEvent {
+                    completed: done,
+                    total: count,
+                    curve_index,
+                    passed: synth.is_some(),
+                    attempts,
+                    quality,
+                };
+                if let Ok(cb) = cb_lock.lock() {
+                    cb(&evt);
+                }
+                (curve_index, synth, attempts)
+            })
+            .collect();
+    }
+
+    // Unlimited mode (max_attempts == 0): keep switching seeds after `seed_attempt_limit`
+    // attempts until `count` valid synthetic curves are collected.
+    let per_seed = cfg.seed_attempt_limit.max(1);
+    let passed_count = AtomicUsize::new(0);
+    let mut results: Vec<(u32, Option<MarketData>, usize)> = Vec::with_capacity(count);
+    let mut next_seed_idx: u32 = 1;
+
+    while results.len() < count {
+        let needed = count - results.len();
+        let batch_start = next_seed_idx;
+        next_seed_idx = next_seed_idx.wrapping_add(needed as u32);
+        let batch: Vec<(u32, Option<MarketData>, usize)> = (0..needed as u32)
+            .into_par_iter()
+            .map(|offset| {
+                let seed_idx = batch_start.wrapping_add(offset);
+                let (synth, attempts, quality) =
+                    make_synthetic_with_limit(s, &ctx, cfg, seed_base, seed_idx, per_seed);
+                let done = if synth.is_some() {
+                    (passed_count.fetch_add(1, Ordering::Relaxed) + 1).min(count)
+                } else {
+                    passed_count.load(Ordering::Relaxed).min(count)
+                };
+                let evt = SyntheticProgressEvent {
+                    completed: done,
+                    total: count,
+                    curve_index: seed_idx,
+                    passed: synth.is_some(),
+                    attempts,
+                    quality,
+                };
+                if let Ok(cb) = cb_lock.lock() {
+                    cb(&evt);
+                }
+                (seed_idx, synth, attempts)
+            })
+            .collect();
+
+        for item in batch {
+            if item.1.is_some() {
+                results.push(item);
+                if results.len() == count {
+                    break;
+                }
             }
-            (curve_index, synth, attempts)
-        })
-        .collect()
+        }
+    }
+    results
 }
 
 pub fn make_synthetics_parallel(
@@ -1379,5 +1457,26 @@ mod tests {
             assert!(q.acf_ret > q.acf_ret_min);
             assert!(q.acf_sq > q.acf_sq_min);
         }
+    }
+
+    #[test]
+    fn test_unlimited_max_attempts_switches_seeds_until_count_reached() {
+        let md = sample_mnq_slice(1500);
+        let cfg = SyntheticConfig {
+            keep: 0.85,
+            swap_mode: SwapMode::SameTimeOfDay,
+            tick_size: Some(0.25),
+            max_attempts: 0,
+            seed_attempt_limit: 1,
+            ..Default::default()
+        };
+        let events = std::sync::Mutex::new(Vec::new());
+        let raw = make_synthetics_parallel_with_progress(&md, 4, &cfg, 100, |evt| {
+            events.lock().unwrap().push(evt.clone());
+        });
+        assert_eq!(raw.len(), 4);
+        assert!(raw.iter().all(|(_, opt, _)| opt.is_some()));
+        let evts = events.into_inner().unwrap();
+        assert_eq!(evts.iter().filter(|e| e.passed).count(), 4);
     }
 }

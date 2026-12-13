@@ -963,6 +963,11 @@ def generate_synthetic(
         help="Optional tick size rounding (e.g. 0.25 for MNQ/MES)",
     ),
     seed: int = typer.Option(42, "--seed", help="Base RNG seed for deterministic generation"),
+    max_attempts: str = typer.Option(
+        "500",
+        "--max-attempts",
+        help="Max attempts per seed (default 500), or '0' / 'unlimited' to switch seeds until count is reached",
+    ),
     symbol: str | None = typer.Option(None, "--symbol", help="Optional symbol override"),
     export_csv: Path | None = typer.Option(
         None,
@@ -978,14 +983,32 @@ def generate_synthetic(
         console.print("[red]--count must be >= 1[/red]")
         raise typer.Exit(code=1)
 
+    raw_att = str(max_attempts).strip().lower()
+    if raw_att in {"0", "unlimited", "none", "null", "inf"}:
+        max_attempts_val = 0
+        max_att_label = "unlimited (500/seed)"
+    else:
+        try:
+            max_attempts_val = int(raw_att)
+        except ValueError as exc:
+            console.print(
+                f"[red]Invalid --max-attempts '{max_attempts}'. Use a positive integer, '0', or 'unlimited'.[/red]"
+            )
+            raise typer.Exit(code=1) from exc
+        if max_attempts_val < 0:
+            console.print("[red]--max-attempts must be >= 0 or 'unlimited'[/red]")
+            raise typer.Exit(code=1)
+        max_att_label = str(max_attempts_val)
+
     synth_cfg = {
         "keep": keep,
         "swap_mode": mode,
         "tick_size": tick_size,
+        "max_attempts": max_attempts_val,
     }
     console.print(
         f"[cyan]Generating {count} synthetic curves[/cyan] from {csv_path} "
-        f"(mode={mode}, keep={keep}, tick={tick_size})..."
+        f"(mode={mode}, keep={keep}, tick={tick_size}, max_attempts={max_att_label})..."
     )
 
     def _on_curve(evt: dict[str, Any]) -> None:
@@ -1003,7 +1026,12 @@ def generate_synthetic(
             )
         else:
             q_str = "no quality metrics"
-        status_tag = "[green]OK[/green]" if passed else "[red]FAIL[/red]"
+        if passed:
+            status_tag = "[green]OK[/green]"
+        elif max_attempts_val == 0:
+            status_tag = "[yellow]FAIL (switching seed)[/yellow]"
+        else:
+            status_tag = "[red]FAIL[/red]"
         console.print(
             f"  [{done:>3}/{total}] Synth #{idx:03d} {status_tag} | att={att} | {q_str}"
         )

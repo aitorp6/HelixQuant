@@ -768,6 +768,26 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
     assert "ACF=" in res_gen.stdout
     assert "ACF2=" in res_gen.stdout
 
+    bank_unlim = tmp_path / "mini_unlim.hqsynth"
+    res_unlim = cli_runner.invoke(
+        app,
+        [
+            "generate-synthetic",
+            str(mini_csv),
+            "-o",
+            str(bank_unlim),
+            "-n",
+            "2",
+            "--max-attempts",
+            "unlimited",
+            "--seed",
+            "21",
+        ],
+    )
+    assert res_unlim.exit_code == 0, res_unlim.stdout
+    assert "max_attempts=unlimited (500/seed)" in " ".join(res_unlim.stdout.split())
+    assert "2/2 generated" in res_unlim.stdout
+
     cfg = RunConfig(
         experiment_name="synth_run",
         output_dir=str(tmp_path / "runs"),

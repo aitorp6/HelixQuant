@@ -205,11 +205,13 @@ helixquant export runs/<run_dir>/best_genome.json -f yaml -o my_strat.yaml
 
 ## `helixquant generate-synthetic`
 
-Generates a reusable compact `.hqsynth` binary bank of statistically validated synthetic OHLCV curves.
+Generates a reusable compact `.hqsynth` binary bank of statistically validated synthetic OHLCV curves, streaming one status line per completed curve with its statistical quality metrics (`KS`, `ACF`, `ACF2`).
 
 ```bash
-helixquant generate-synthetic CSV_PATH -o OUTPUT.hqsynth [--count 50] [--keep 0.85] [--mode same_time_of_day|any] [--tick-size 0.25] [--seed 42] [--export-csv DIR]
+helixquant generate-synthetic CSV_PATH -o OUTPUT.hqsynth [--count 50] [--keep 0.85] [--mode same_time_of_day|any] [--tick-size 0.25] [--seed 42] [--max-attempts 500|unlimited] [--export-csv DIR]
 ```
+
+Use `--max-attempts 0` or `--max-attempts unlimited` to keep switching to new seeds (after 500 failed attempts per seed) until all `--count` valid curves are generated.
 
 **Example:**
 
