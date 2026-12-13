@@ -763,6 +763,10 @@ def test_synthetic_cli_and_runner_integration(tmp_path: Path):
     assert res_gen.exit_code == 0, res_gen.stdout
     assert bank_file.is_file()
     assert (csv_dump / "synth_001.csv").is_file()
+    assert "Synth #001" in res_gen.stdout
+    assert "KS=" in res_gen.stdout
+    assert "ACF=" in res_gen.stdout
+    assert "ACF2=" in res_gen.stdout
 
     cfg = RunConfig(
         experiment_name="synth_run",

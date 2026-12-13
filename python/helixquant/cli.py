@@ -987,6 +987,27 @@ def generate_synthetic(
         f"[cyan]Generating {count} synthetic curves[/cyan] from {csv_path} "
         f"(mode={mode}, keep={keep}, tick={tick_size})..."
     )
+
+    def _on_curve(evt: dict[str, Any]) -> None:
+        done = int(evt.get("completed", 0))
+        total = int(evt.get("total", count))
+        idx = int(evt.get("curve_index", done))
+        att = int(evt.get("attempts", 0))
+        passed = bool(evt.get("passed", False))
+        q = evt.get("quality") or {}
+        if q:
+            q_str = (
+                f"KS={q['ks_d']:.4f} (<{q['ks_dmax']:.4f}) | "
+                f"ACF={q['acf_ret']:.3f} (>{q['acf_ret_min']:.2f}) | "
+                f"ACF2={q['acf_sq']:.3f} (>{q['acf_sq_min']:.2f})"
+            )
+        else:
+            q_str = "no quality metrics"
+        status_tag = "[green]OK[/green]" if passed else "[red]FAIL[/red]"
+        console.print(
+            f"  [{done:>3}/{total}] Synth #{idx:03d} {status_tag} | att={att} | {q_str}"
+        )
+
     res = engine.generate_synthetic_bank(
         str(csv_path),
         str(output),
@@ -995,6 +1016,7 @@ def generate_synthetic(
         seed_base=seed,
         symbol=symbol,
         export_csv_dir=str(export_csv) if export_csv is not None else None,
+        on_curve=_on_curve,
     )
     meta = res["meta"]
     size_mb = output.stat().st_size / (1024 * 1024) if output.exists() else 0.0

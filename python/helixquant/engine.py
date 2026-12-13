@@ -158,7 +158,9 @@ def generate_synthetic_bank(
     seed_base: int = 42,
     symbol: str | None = None,
     export_csv_dir: str | None = None,
+    on_curve: Callable[[dict[str, Any]], None] | None = None,
 ) -> dict[str, Any]:
+    cb = (lambda payload: on_curve(json.loads(payload))) if on_curve is not None else None
     raw = _engine.generate_synthetic_bank(
         str(csv_path),
         str(output_path),
@@ -167,6 +169,7 @@ def generate_synthetic_bank(
         int(seed_base),
         symbol,
         str(export_csv_dir) if export_csv_dir is not None else None,
+        cb,
     )
     return json.loads(raw)
 

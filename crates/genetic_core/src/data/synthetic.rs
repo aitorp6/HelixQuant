@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use std::fs::File;
 use std::io::{BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 pub const KS_P: f64 = 0.95;
 pub const ACF_RET: f64 = 0.80;
@@ -408,6 +410,52 @@ pub fn one_synthetic(
     }
 }
 
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub struct SyntheticQuality {
+    pub ks_d: f64,
+    pub ks_dmax: f64,
+    pub acf_ret: f64,
+    pub acf_ret_min: f64,
+    pub acf_sq: f64,
+    pub acf_sq_min: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SyntheticProgressEvent {
+    pub completed: usize,
+    pub total: usize,
+    pub curve_index: u32,
+    pub passed: bool,
+    pub attempts: usize,
+    pub quality: Option<SyntheticQuality>,
+}
+
+pub fn evaluate_synthetic_quality(
+    y: &MarketData,
+    ctx: &SynthContext,
+    cfg: &SyntheticConfig,
+) -> (bool, SyntheticQuality) {
+    let r = log_returns(&y.close);
+    let dmax = if (cfg.ks_p - KS_P).abs() < 1e-12 {
+        ctx.dmax
+    } else {
+        ks_dmax(ctx.ret_orig_sorted.len(), r.len(), cfg.ks_p)
+    };
+    let ks_d = ks_d_presorted(&ctx.ret_orig_sorted, &r);
+    let acf_ret = pearson(&ctx.acf_ret, &acf(&r, LAGS));
+    let acf_sq = pearson(&ctx.acf_sq, &acf(&sq(&r), LAGS));
+    let passed = ks_d < dmax && acf_ret > cfg.acf_ret_min && acf_sq > cfg.acf_sq_min;
+    let quality = SyntheticQuality {
+        ks_d,
+        ks_dmax: dmax,
+        acf_ret,
+        acf_ret_min: cfg.acf_ret_min,
+        acf_sq,
+        acf_sq_min: cfg.acf_sq_min,
+    };
+    (passed, quality)
+}
+
 pub fn valid_synthetic(y: &MarketData, ctx: &SynthContext) -> bool {
     valid_synthetic_with_config(y, ctx, &SyntheticConfig::default())
 }
@@ -417,22 +465,30 @@ pub fn valid_synthetic_with_config(
     ctx: &SynthContext,
     cfg: &SyntheticConfig,
 ) -> bool {
-    let r = log_returns(&y.close);
-    let dmax = if (cfg.ks_p - KS_P).abs() < 1e-12 {
-        ctx.dmax
-    } else {
-        ks_dmax(ctx.ret_orig_sorted.len(), r.len(), cfg.ks_p)
-    };
-    if ks_d_presorted(&ctx.ret_orig_sorted, &r) >= dmax {
-        return false;
+    evaluate_synthetic_quality(y, ctx, cfg).0
+}
+
+pub fn make_synthetic_with_quality(
+    s: &MarketData,
+    ctx: &SynthContext,
+    cfg: &SyntheticConfig,
+    seed_base: u32,
+    k: u32,
+) -> (Option<MarketData>, usize, Option<SyntheticQuality>) {
+    let mut rng = Mulberry32::new(seed_base.wrapping_add(k));
+    let mut attempts = 0usize;
+    let mut last_quality = None;
+
+    while attempts < cfg.max_attempts {
+        attempts += 1;
+        let y = one_synthetic(s, ctx, cfg.keep, cfg.swap_mode, cfg.tick_size, &mut rng);
+        let (passed, quality) = evaluate_synthetic_quality(&y, ctx, cfg);
+        last_quality = Some(quality);
+        if passed {
+            return (Some(y), attempts, last_quality);
+        }
     }
-    if pearson(&ctx.acf_ret, &acf(&r, LAGS)) <= cfg.acf_ret_min {
-        return false;
-    }
-    if pearson(&ctx.acf_sq, &acf(&sq(&r), LAGS)) <= cfg.acf_sq_min {
-        return false;
-    }
-    true
+    (None, attempts, last_quality)
 }
 
 pub fn make_synthetic(
@@ -442,17 +498,44 @@ pub fn make_synthetic(
     seed_base: u32,
     k: u32,
 ) -> (Option<MarketData>, usize) {
-    let mut rng = Mulberry32::new(seed_base.wrapping_add(k));
-    let mut attempts = 0usize;
+    let (synth, attempts, _) = make_synthetic_with_quality(s, ctx, cfg, seed_base, k);
+    (synth, attempts)
+}
 
-    while attempts < cfg.max_attempts {
-        attempts += 1;
-        let y = one_synthetic(s, ctx, cfg.keep, cfg.swap_mode, cfg.tick_size, &mut rng);
-        if valid_synthetic_with_config(&y, ctx, cfg) {
-            return (Some(y), attempts);
-        }
-    }
-    (None, attempts)
+pub fn make_synthetics_parallel_with_progress<F>(
+    s: &MarketData,
+    count: usize,
+    cfg: &SyntheticConfig,
+    seed_base: u32,
+    on_curve: F,
+) -> Vec<(u32, Option<MarketData>, usize)>
+where
+    F: Fn(&SyntheticProgressEvent) + Sync + Send,
+{
+    let ctx = SynthContext::new(s);
+    let completed = AtomicUsize::new(0);
+    let cb_lock = Mutex::new(on_curve);
+    (0..count as u32)
+        .into_par_iter()
+        .map(|k| {
+            let curve_index = k + 1;
+            let (synth, attempts, quality) =
+                make_synthetic_with_quality(s, &ctx, cfg, seed_base, curve_index);
+            let done = completed.fetch_add(1, Ordering::Relaxed) + 1;
+            let evt = SyntheticProgressEvent {
+                completed: done,
+                total: count,
+                curve_index,
+                passed: synth.is_some(),
+                attempts,
+                quality,
+            };
+            if let Ok(cb) = cb_lock.lock() {
+                cb(&evt);
+            }
+            (curve_index, synth, attempts)
+        })
+        .collect()
 }
 
 pub fn make_synthetics_parallel(
@@ -461,14 +544,7 @@ pub fn make_synthetics_parallel(
     cfg: &SyntheticConfig,
     seed_base: u32,
 ) -> Vec<(u32, Option<MarketData>, usize)> {
-    let ctx = SynthContext::new(s);
-    (0..count as u32)
-        .into_par_iter()
-        .map(|k| {
-            let (synth, attempts) = make_synthetic(s, &ctx, cfg, seed_base, k + 1);
-            (k + 1, synth, attempts)
-        })
-        .collect()
+    make_synthetics_parallel_with_progress(s, count, cfg, seed_base, |_| {})
 }
 
 const HQSYNTH_MAGIC: &[u8; 8] = b"HQSYNTH1";
@@ -1276,5 +1352,32 @@ mod tests {
 
         let _ = std::fs::remove_file(&bank_path);
         let _ = std::fs::remove_file(&csv_out);
+    }
+
+    #[test]
+    fn test_make_synthetics_parallel_with_progress_emits_quality() {
+        let md = sample_mnq_slice(1500);
+        let cfg = SyntheticConfig {
+            keep: 0.85,
+            swap_mode: SwapMode::SameTimeOfDay,
+            tick_size: Some(0.25),
+            ..Default::default()
+        };
+        let events = std::sync::Mutex::new(Vec::new());
+        let raw = make_synthetics_parallel_with_progress(&md, 3, &cfg, 11, |evt| {
+            events.lock().unwrap().push(evt.clone());
+        });
+        assert_eq!(raw.len(), 3);
+        let evts = events.into_inner().unwrap();
+        assert_eq!(evts.len(), 3);
+        for evt in &evts {
+            assert_eq!(evt.total, 3);
+            assert!(evt.completed >= 1 && evt.completed <= 3);
+            assert!(evt.passed);
+            let q = evt.quality.expect("expected quality metrics");
+            assert!(q.ks_d < q.ks_dmax);
+            assert!(q.acf_ret > q.acf_ret_min);
+            assert!(q.acf_sq > q.acf_sq_min);
+        }
     }
 }

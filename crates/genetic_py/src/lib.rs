@@ -4,7 +4,7 @@ use genetic_core::config::InstrumentSpec;
 use genetic_core::data::csv_loader::load_csv;
 use genetic_core::data::synthetic::{
     compare_synthetic_bank as core_compare_synthetic_bank, evaluate_genome_on_bank,
-    export_market_data_csv, load_synthetic_bank, make_synthetics_parallel,
+    export_market_data_csv, load_synthetic_bank, make_synthetics_parallel_with_progress,
     read_synthetic_bank_meta, save_synthetic_bank, SyntheticBankMeta, SyntheticConfig,
 };
 use genetic_core::data::MarketData;
@@ -238,7 +238,7 @@ fn run_sensitivity(
 }
 
 #[pyfunction]
-#[pyo3(signature = (csv_path, output_path, count, synth_cfg_json, seed_base=42, symbol=None, export_csv_dir=None))]
+#[pyo3(signature = (csv_path, output_path, count, synth_cfg_json, seed_base=42, symbol=None, export_csv_dir=None, progress_cb=None))]
 fn generate_synthetic_bank(
     py: Python<'_>,
     csv_path: &str,
@@ -248,6 +248,7 @@ fn generate_synthetic_bank(
     seed_base: u32,
     symbol: Option<&str>,
     export_csv_dir: Option<&str>,
+    progress_cb: Option<PyObject>,
 ) -> PyResult<String> {
     let cfg: SyntheticConfig =
         serde_json::from_str(synth_cfg_json).map_err(|e| PyValueError::new_err(e.to_string()))?;
@@ -259,7 +260,15 @@ fn generate_synthetic_bank(
     let json_res = py.allow_threads(move || {
         let md = load_csv(&csv_owned, sym_owned.as_deref())
             .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
-        let raw = make_synthetics_parallel(&md, count, &cfg, seed_base);
+        let raw = make_synthetics_parallel_with_progress(&md, count, &cfg, seed_base, |evt| {
+            if let Some(cb) = &progress_cb {
+                if let Ok(payload) = serde_json::to_string(evt) {
+                    Python::with_gil(|py_cb| {
+                        let _ = cb.call1(py_cb, (payload,));
+                    });
+                }
+            }
+        });
         let mut curves = Vec::with_capacity(count);
         let mut attempts = Vec::with_capacity(count);
         let mut failed = 0usize;
