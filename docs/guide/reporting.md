@@ -17,7 +17,7 @@ Each run creates an isolated timestamped directory under `runs/<YYYYMMDD_HHMMSS>
 | `report_payload.json` | Combined payload used to render or regenerate `report.html` |
 | `strategies_summary.json` | Compact comparison metrics across the persisted Top-N strategies |
 | `strategies/rank_XX/` | Individual directory per saved strategy (`genome.json`, `metrics.json`, `monte_carlo.json`, `sensitivity.json`, `benchmarks.json`, and `exports/strategy_rank_XX.*`) |
-| `report.html` | Self-contained multi-tab interactive Plotly HTML report (`Resumen Global` + `#1..#N`) |
+| `report.html` | Self-contained multi-tab interactive Plotly HTML report (`Global Summary`, `#1..#N`, and `Config (YAML)` visual explainer) |
 | `exports/` | Rank `#1` strategy exported in every format listed in `export_formats` |
 
 ---

@@ -301,13 +301,15 @@ def _build_domain_chart_html(
     return pio.to_html(fig, full_html=False, include_plotlyjs=False)
 
 
-def build_config_explanation_html(
+def build_config_explanation_fragment(
     cfg: RunConfig,
     config_path: Path | None = None,
     csv_info: dict[str, Any] | None = None,
     indicators_meta: list[dict[str, Any]] | None = None,
+    *,
+    include_plotlyjs: bool | str = False,
 ) -> str:
-    """Build a self-contained visual HTML explainer for a HelixQuant RunConfig."""
+    """Build an embeddable HTML fragment explaining a HelixQuant RunConfig."""
     inst = cfg.resolve_instrument()
     if indicators_meta is None:
         indicators_meta = engine.list_indicators()
@@ -397,7 +399,7 @@ def build_config_explanation_html(
         )
         island_cards_html = f'<div class="subcard"><div class="chip-wrap">{chips}</div></div>'
 
-    fitness_chart = _build_fitness_chart_html(cfg, cfg.plotly_include_js)
+    fitness_chart = _build_fitness_chart_html(cfg, include_plotlyjs)
     domain_chart = _build_domain_chart_html(cfg, domain_map, all_ind_names)
     session_svg = _build_session_svg(cfg)
     topo_svg = _build_island_topology_svg(cfg)
@@ -419,52 +421,44 @@ def build_config_explanation_html(
         else f"<p class='muted'>CSV not inspected on disk: <code>{html.escape(cfg.data.csv_path)}</code></p>"
     )
 
-    return f"""<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>HelixQuant Config Explainer — {html.escape(cfg.experiment_name)}</title>
+    return f"""
   <style>
-    :root {{ --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; --accent:#2563eb; }}
-    * {{ box-sizing:border-box; }}
-    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); line-height:1.5; }}
-    .wrap {{ max-width:1280px; margin:0 auto; padding:24px; }}
-    .hero {{ background:linear-gradient(135deg,#0b1120,#1e293b); color:#f8fafc; padding:24px 28px; border-radius:14px; margin-bottom:20px; }}
-    .hero h1 {{ margin:0 0 6px; font-size:24px; }}
-    .hero p {{ margin:0; color:#cbd5e1; font-size:14px; }}
-    .card {{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:18px; box-shadow:0 1px 2px rgba(15,23,42,.04); }}
-    .card h2 {{ margin:0 0 14px; font-size:17px; border-bottom:1px solid var(--border); padding-bottom:8px; }}
-    .grid-2 {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:16px; }}
-    .kpi-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:12px; }}
-    .kpi {{ background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:12px 14px; }}
-    .kpi-lbl {{ font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:600; }}
-    .kpi-val {{ font-size:18px; font-weight:700; margin-top:4px; }}
-    .split-bar {{ display:flex; height:28px; border-radius:8px; overflow:hidden; border:1px solid var(--border); margin:10px 0; font-size:12px; font-weight:600; color:#fff; }}
-    .split-seg {{ display:flex; align-items:center; justify-content:center; white-space:nowrap; padding:0 8px; }}
-    .badge {{ display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; margin-right:6px; }}
-    .badge-on {{ background:#dcfce7; color:#166534; border:1px solid #86efac; }}
-    .badge-off {{ background:#f1f5f9; color:#94a3b8; border:1px solid #e2e8f0; }}
-    .subcard {{ border:1px solid var(--border); border-radius:10px; padding:14px; background:#fcfdff; }}
-    .subcard-head {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }}
-    .chip-wrap {{ display:flex; flex-wrap:wrap; gap:6px; }}
-    .chip {{ display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; border:1px solid #cbd5e1; background:#fff; font-size:12px; font-weight:500; }}
-    .dot {{ width:8px; height:8px; border-radius:50%; display:inline-block; }}
-    table {{ width:100%; border-collapse:collapse; font-size:13px; }}
-    th, td {{ text-align:left; padding:7px 10px; border-bottom:1px solid var(--border); }}
-    th {{ background:#f8fafc; color:var(--muted); font-weight:600; }}
-    .muted {{ color:var(--muted); font-size:13px; }}
-    .alert {{ border-radius:10px; padding:12px 14px; margin-bottom:10px; border-left:4px solid; }}
-    .alert p {{ margin:4px 0 0; font-size:13px; }}
-    .alert-warn {{ background:#fffbeb; border-color:#f59e0b; color:#92400e; }}
-    .alert-info {{ background:#eff6ff; border-color:#3b82f6; color:#1e40af; }}
-    .alert-ok {{ background:#f0fdf4; border-color:#10b981; color:#166534; }}
-    pre {{ background:#0f172a; color:#e2e8f0; padding:14px; border-radius:10px; overflow:auto; font-size:12px; }}
-    code {{ background:#f1f5f9; padding:1px 5px; border-radius:4px; font-size:12px; }}
+    .cfg-explainer {{ --bg:#f8fafc; --card:#ffffff; --text:#0f172a; --muted:#475569; --border:#e2e8f0; --accent:#2563eb; color:var(--text); line-height:1.5; }}
+    .cfg-explainer * {{ box-sizing:border-box; }}
+    .cfg-explainer .hero {{ background:linear-gradient(135deg,#0b1120,#1e293b); color:#f8fafc; padding:24px 28px; border-radius:14px; margin-bottom:20px; }}
+    .cfg-explainer .hero h1 {{ margin:0 0 6px; font-size:22px; color:#f8fafc; }}
+    .cfg-explainer .hero p {{ margin:0; color:#cbd5e1; font-size:14px; }}
+    .cfg-explainer .hero code {{ background:rgba(255,255,255,0.12); color:#f8fafc; }}
+    .cfg-explainer .card {{ background:var(--card); border:1px solid var(--border); border-radius:12px; padding:20px; margin-bottom:18px; box-shadow:0 1px 2px rgba(15,23,42,.04); }}
+    .cfg-explainer .card h2 {{ margin:0 0 14px; font-size:17px; border-bottom:1px solid var(--border); padding-bottom:8px; }}
+    .cfg-explainer .grid-2 {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(360px,1fr)); gap:16px; }}
+    .cfg-explainer .kpi-grid {{ display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px; margin-bottom:12px; }}
+    .cfg-explainer .kpi {{ background:#f8fafc; border:1px solid var(--border); border-radius:10px; padding:12px 14px; }}
+    .cfg-explainer .kpi-lbl {{ font-size:11px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); font-weight:600; }}
+    .cfg-explainer .kpi-val {{ font-size:18px; font-weight:700; margin-top:4px; }}
+    .cfg-explainer .split-bar {{ display:flex; height:28px; border-radius:8px; overflow:hidden; border:1px solid var(--border); margin:10px 0; font-size:12px; font-weight:600; color:#fff; }}
+    .cfg-explainer .split-seg {{ display:flex; align-items:center; justify-content:center; white-space:nowrap; padding:0 8px; }}
+    .cfg-explainer .badge {{ display:inline-block; padding:3px 9px; border-radius:999px; font-size:12px; font-weight:600; margin-right:6px; }}
+    .cfg-explainer .badge-on {{ background:#dcfce7; color:#166534; border:1px solid #86efac; }}
+    .cfg-explainer .badge-off {{ background:#f1f5f9; color:#94a3b8; border:1px solid #e2e8f0; }}
+    .cfg-explainer .subcard {{ border:1px solid var(--border); border-radius:10px; padding:14px; background:#fcfdff; }}
+    .cfg-explainer .subcard-head {{ display:flex; justify-content:space-between; align-items:center; margin-bottom:10px; }}
+    .cfg-explainer .chip-wrap {{ display:flex; flex-wrap:wrap; gap:6px; }}
+    .cfg-explainer .chip {{ display:inline-flex; align-items:center; gap:5px; padding:3px 9px; border-radius:999px; border:1px solid #cbd5e1; background:#fff; font-size:12px; font-weight:500; }}
+    .cfg-explainer .dot {{ width:8px; height:8px; border-radius:50%; display:inline-block; }}
+    .cfg-explainer table {{ width:100%; border-collapse:collapse; font-size:13px; }}
+    .cfg-explainer th, .cfg-explainer td {{ text-align:left; padding:7px 10px; border-bottom:1px solid var(--border); }}
+    .cfg-explainer th {{ background:#f8fafc; color:var(--muted); font-weight:600; }}
+    .cfg-explainer .muted {{ color:var(--muted); font-size:13px; }}
+    .cfg-explainer .alert {{ border-radius:10px; padding:12px 14px; margin-bottom:10px; border-left:4px solid; }}
+    .cfg-explainer .alert p {{ margin:4px 0 0; font-size:13px; }}
+    .cfg-explainer .alert-warn {{ background:#fffbeb; border-color:#f59e0b; color:#92400e; }}
+    .cfg-explainer .alert-info {{ background:#eff6ff; border-color:#3b82f6; color:#1e40af; }}
+    .cfg-explainer .alert-ok {{ background:#f0fdf4; border-color:#10b981; color:#166534; }}
+    .cfg-explainer pre {{ background:#0f172a; color:#e2e8f0; padding:14px; border-radius:10px; overflow:auto; font-size:12px; }}
+    .cfg-explainer code {{ background:#f1f5f9; padding:1px 5px; border-radius:4px; font-size:12px; }}
   </style>
-</head>
-<body>
-  <div class="wrap">
+  <div class="cfg-explainer">
     <div class="hero">
       <h1>HelixQuant Configuration Visual Guide — {html.escape(cfg.experiment_name)}</h1>
       <p>Source: <code>{html.escape(str(config_path) if config_path else "inline RunConfig")}</code> | Output dir: <code>{html.escape(cfg.output_dir)}</code></p>
@@ -563,6 +557,38 @@ def build_config_explanation_html(
         <pre>{html.escape(raw_yaml)}</pre>
       </details>
     </div>
+  </div>
+"""
+
+
+def build_config_explanation_html(
+    cfg: RunConfig,
+    config_path: Path | None = None,
+    csv_info: dict[str, Any] | None = None,
+    indicators_meta: list[dict[str, Any]] | None = None,
+) -> str:
+    """Build a self-contained visual HTML explainer for a HelixQuant RunConfig."""
+    fragment = build_config_explanation_fragment(
+        cfg,
+        config_path=config_path,
+        csv_info=csv_info,
+        indicators_meta=indicators_meta,
+        include_plotlyjs=cfg.plotly_include_js,
+    )
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>HelixQuant Config Explainer — {html.escape(cfg.experiment_name)}</title>
+  <style>
+    body {{ margin:0; font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; background:#f8fafc; }}
+    .wrap {{ max-width:1280px; margin:0 auto; padding:24px; }}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    {fragment}
   </div>
 </body>
 </html>

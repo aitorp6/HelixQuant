@@ -17,6 +17,7 @@ from helixquant import engine
 from helixquant.config import RunConfig, generate_random_seed
 from helixquant.exporters import export_strategy, sanitize_strategy_identifier
 from helixquant.reporting import build_html_report
+from helixquant.reporting.config_explainer import build_config_explanation_fragment
 from helixquant.reporting.stats import compute_direction_stats
 
 
@@ -1115,6 +1116,11 @@ def run_experiment(
     }
     _save_json(run_dir / "summary.json", summary)
 
+    config_html = build_config_explanation_fragment(
+        cfg,
+        config_path=run_dir / "config.yaml",
+        include_plotlyjs=False,
+    )
     html_str = build_html_report(
         summary=summary,
         best_genome=best_genome,
@@ -1128,6 +1134,7 @@ def run_experiment(
         hall_of_fame=hof,
         top_strategies=top_strategies,
         show_oos=show_oos,
+        config_html=config_html,
     )
     _ensure_run_dir(run_dir, cfg)
     (run_dir / "report.html").write_text(html_str, encoding="utf-8")
@@ -1165,6 +1172,7 @@ def run_experiment(
             "trades": primary["trades"],
             "monte_carlo": primary["monte_carlo"],
             "sensitivity": primary["sensitivity"],
+            "config_html": config_html,
         },
     )
     return run_dir
@@ -1324,6 +1332,11 @@ def run_walk_forward_experiment(
         )
         (exports_dir / f"{wf_strat_name}.{ext}").write_text(code, encoding="utf-8")
 
+    config_html = build_config_explanation_fragment(
+        cfg,
+        config_path=run_dir / "config.yaml",
+        include_plotlyjs=False,
+    )
     eq_segments = [("Walk-Forward OOS", wf_res["combined_oos_equity"], "#2ca02c")]
     payload = {
         "summary": summary,
@@ -1332,6 +1345,7 @@ def run_walk_forward_experiment(
         "trades": wf_res["combined_oos_trades"],
         "monte_carlo": mc_res,
         "include_plotlyjs": cfg.plotly_include_js,
+        "config_html": config_html,
     }
     _save_json(run_dir / "report_payload.json", payload)
 
@@ -1342,6 +1356,7 @@ def run_walk_forward_experiment(
         trades=wf_res["combined_oos_trades"],
         monte_carlo=mc_res,
         include_plotlyjs=cfg.plotly_include_js,
+        config_html=config_html,
     )
     _ensure_run_dir(run_dir, cfg)
     (run_dir / "report.html").write_text(html_str, encoding="utf-8")

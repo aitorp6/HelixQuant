@@ -1066,6 +1066,7 @@ def build_html_report(
     hall_of_fame: list[dict[str, Any]] | None = None,
     top_strategies: list[dict[str, Any]] | None = None,
     show_oos: bool | None = None,
+    config_html: str | None = None,
 ) -> str:
     resolved_show_oos = bool(summary.get("show_oos", False)) if show_oos is None else bool(show_oos)
     plotly_state = {"emitted": False}
@@ -1142,6 +1143,12 @@ def build_html_report(
                 cross_validation=s.get("cross_validation"),
             )
             tab_panels.append(f'<div id="{tab_id}" class="tab-panel">{strat_body}</div>')
+
+        if config_html:
+            tab_buttons.append(
+                '<button class="tab-btn" data-tab="tab-config" onclick="openTab(\'tab-config\')">Config (YAML)</button>'
+            )
+            tab_panels.append(f'<div id="tab-config" class="tab-panel">{config_html}</div>')
 
         body_content = f"""
         <div class="tabs-bar">{"".join(tab_buttons)}</div>
@@ -1233,11 +1240,40 @@ def build_html_report(
             title_prefix="Best Selected Strategy",
             island_name=summary.get("best_island"),
         )
-        body_content = (
+        main_body = (
             (global_html + strat_html if wf_global else strat_html + global_html)
             + _hof_table_html(hall_of_fame or pareto)
         )
-        tabs_script = ""
+        if config_html:
+            body_content = f"""
+            <div class="tabs-bar">
+              <button class="tab-btn active" data-tab="tab-main" onclick="openTab('tab-main')">Summary &amp; Strategy</button>
+              <button class="tab-btn" data-tab="tab-config" onclick="openTab('tab-config')">Config (YAML)</button>
+            </div>
+            <div id="tab-main" class="tab-panel active">{main_body}</div>
+            <div id="tab-config" class="tab-panel">{config_html}</div>
+            """
+            tabs_script = """
+            <script>
+            function openTab(tabId) {
+              document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+              document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+              const panel = document.getElementById(tabId);
+              if (panel) {
+                panel.classList.add('active');
+                if (window.Plotly) {
+                  panel.querySelectorAll('.plotly-graph-div').forEach(gd => Plotly.Plots.resize(gd));
+                }
+              }
+              const btn = document.querySelector('.tab-btn[data-tab="' + tabId + '"]');
+              if (btn) btn.classList.add('active');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }
+            </script>
+            """
+        else:
+            body_content = main_body
+            tabs_script = ""
 
     if resolved_show_oos:
         lockbox_banner = (

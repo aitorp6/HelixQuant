@@ -1316,6 +1316,8 @@ def test_walk_forward_experiment_artifacts_and_report(tmp_path):
     assert "Walk-Forward Folds (IS vs. OOS)" in html_text
     assert "Evolved Rules Per Fold" in html_text
     assert html_text.find("Walk-Forward Summary") < html_text.find("Best Selected Strategy")
+    assert "Config (YAML)</button>" in html_text
+    assert "HelixQuant Configuration Visual Guide" in html_text
 
     res_rep = CliRunner().invoke(app, ["report", str(run_dir)])
     assert res_rep.exit_code == 0, res_rep.stdout
@@ -1382,6 +1384,12 @@ def test_run_experiment_with_cross_validation_subtab_and_cli(tmp_path):
     html_text = (run_dir / "report.html").read_text(encoding="utf-8")
     assert "Cross-Market</button>" in html_text
     assert "Market &amp; Timeframe Comparison" in html_text
+    assert "Config (YAML)</button>" in html_text
+    assert "HelixQuant Configuration Visual Guide" in html_text
+
+    res_rep = CliRunner().invoke(app, ["report", str(run_dir)])
+    assert res_rep.exit_code == 0, res_rep.stdout
+    assert "Config (YAML)</button>" in (run_dir / "report.html").read_text(encoding="utf-8")
 
     # Standalone `helixquant cross-validate` CLI test
     out_html = tmp_path / "cv_cli.html"
