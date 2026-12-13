@@ -854,6 +854,18 @@ def report(
         console.print(f"[red]Error:[/red] Missing report_payload.json in directory: {run_dir}")
         raise typer.Exit(code=1)
     payload = json.loads(payload_path.read_text(encoding="utf-8"))
+    if not payload.get("config_html") and (run_dir / "config.yaml").is_file():
+        try:
+            from helixquant.reporting.config_explainer import build_config_explanation_fragment
+
+            cfg_snap = load_run_config(run_dir / "config.yaml")
+            payload["config_html"] = build_config_explanation_fragment(
+                cfg_snap,
+                config_path=run_dir / "config.yaml",
+                include_plotlyjs=False,
+            )
+        except Exception:
+            pass
     if reveal_oos is not None:
         payload["show_oos"] = reveal_oos
     html_str = build_html_report(**payload)
