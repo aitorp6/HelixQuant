@@ -262,6 +262,8 @@ instrument: MNQ
 data:
   csv_path: data/MNQ_15min_2024_2026_sample.csv
   symbol: null           # Optional override; inferred from filename if omitted
+  start_date: null       # Optional inclusive start bound ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS")
+  end_date: null         # Optional inclusive end bound ("YYYY-MM-DD" or "YYYY-MM-DD HH:MM:SS")
   synthetic_bank_path: null
 
 grammar:

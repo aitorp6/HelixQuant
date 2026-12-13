@@ -412,7 +412,12 @@ def _print_run_summary_banner(cfg: RunConfig, mode_label: str) -> None:
         f"[bold]{cfg.experiment_name}[/bold] ({mode_label}) | {inst_label} x{cfg.backtest.contracts} (${cfg.backtest.initial_capital:,.0f})",
     )
     synth_bank_str = f" | synth={Path(cfg.data.synthetic_bank_path).name}" if cfg.data.synthetic_bank_path else ""
-    grid.add_row("Data:", f"{cfg.data.csv_path}{synth_bank_str}")
+    range_str = (
+        f" | [{cfg.data.start_date or '..'} .. {cfg.data.end_date or '..'}]"
+        if (cfg.data.start_date or cfg.data.end_date)
+        else ""
+    )
+    grid.add_row("Data:", f"{cfg.data.csv_path}{range_str}{synth_bank_str}")
     is_flt = cfg.in_sample.filters
     val_cfg = cfg.validation
     val_label = (

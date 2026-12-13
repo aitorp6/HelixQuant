@@ -14,7 +14,7 @@ import pandas as pd
 import yaml
 
 from helixquant import engine
-from helixquant.config import RunConfig, generate_random_seed
+from helixquant.config import RunConfig, generate_random_seed, parse_date_bound_ts
 from helixquant.exporters import export_strategy, sanitize_strategy_identifier
 from helixquant.reporting import build_html_report
 from helixquant.reporting.config_explainer import build_config_explanation_fragment
@@ -374,6 +374,39 @@ def _find_csv_ts_range(csv_path: str, first_ts: int, last_ts: int) -> tuple[int,
     return start_idx, end_idx
 
 
+def resolve_csv_date_bounds(
+    csv_path: str,
+    start_date: str | None = None,
+    end_date: str | None = None,
+    *,
+    min_bars: int = 20,
+) -> tuple[int, int, int]:
+    """Return (start_idx, end_idx, total_csv_bars) for optional start_date/end_date bounds."""
+    df = pd.read_csv(csv_path, usecols=["Time"])
+    total_bars = int(len(df))
+    if start_date is None and end_date is None:
+        return 0, total_bars, total_bars
+
+    ts = pd.to_datetime(df["Time"], format="mixed", utc=True).dt.as_unit("s").astype("int64")
+    arr = ts.to_numpy()
+    start_idx = 0
+    end_idx = total_bars
+    if start_date is not None:
+        start_ts = parse_date_bound_ts(start_date, is_end=False)
+        start_idx = int(np.searchsorted(arr, start_ts, side="left"))
+    if end_date is not None:
+        end_ts = parse_date_bound_ts(end_date, is_end=True)
+        end_idx = int(np.searchsorted(arr, end_ts, side="right"))
+
+    selected = end_idx - start_idx
+    if selected < min_bars:
+        raise ValueError(
+            f"Date range [{start_date or '-inf'} .. {end_date or '+inf'}] matched only "
+            f"{max(0, selected)} bars in {csv_path}; at least {min_bars} bars are required."
+        )
+    return start_idx, end_idx, total_bars
+
+
 def evaluate_cross_validation(
     *,
     genome: dict[str, Any],
@@ -491,9 +524,11 @@ def _evaluate_strategy_walk_forward(
     genome: dict[str, Any],
     bt_cfg: dict[str, Any],
     max_end_idx: int,
+    min_start_idx: int = 0,
 ) -> dict[str, Any] | None:
     """Evaluate a fixed evolved strategy across rolling/anchored Walk-Forward folds."""
-    n = int(max_end_idx)
+    base_start = max(0, int(min_start_idx))
+    n = max(0, int(max_end_idx) - base_start)
     k = max(1, int(cfg.walk_forward.n_splits))
     if cfg.walk_forward.in_sample_bars and cfg.walk_forward.out_of_sample_bars:
         train_bars = int(cfg.walk_forward.in_sample_bars)
@@ -516,14 +551,18 @@ def _evaluate_strategy_walk_forward(
     sum_oos_ann = 0.0
 
     for fold_idx in range(k):
-        oos_start = train_bars + fold_idx * test_bars
-        if oos_start >= n:
+        oos_start_rel = train_bars + fold_idx * test_bars
+        if oos_start_rel >= n:
             break
-        oos_end = min(n, oos_start + test_bars)
-        if oos_end - oos_start < 10:
+        oos_end_rel = min(n, oos_start_rel + test_bars)
+        if oos_end_rel - oos_start_rel < 10:
             break
-        is_start = 0 if cfg.walk_forward.anchored else fold_idx * test_bars
-        is_end = oos_start
+        is_start_rel = 0 if cfg.walk_forward.anchored else fold_idx * test_bars
+        is_end_rel = oos_start_rel
+        is_start = base_start + is_start_rel
+        is_end = base_start + is_end_rel
+        oos_start = base_start + oos_start_rel
+        oos_end = base_start + oos_end_rel
 
         is_bt = engine.run_backtest(
             cfg.data.csv_path, genome, bt_cfg, is_start, is_end, cfg.data.symbol
@@ -601,12 +640,44 @@ def run_experiment(
     run_dir = _make_run_dir(cfg)
 
     inst = cfg.resolve_instrument()
-    splits = engine.split_dataset_indices(
-        cfg.data.csv_path, cfg.in_sample.pct, cfg.effective_val_pct, cfg.data.symbol
-    )
-    train_s, train_e = splits["train"]
-    val_range = splits.get("val")
-    test_s, test_e = splits["test"]
+    if cfg.data.start_date or cfg.data.end_date:
+        range_s, range_e, total_csv_bars = resolve_csv_date_bounds(
+            cfg.data.csv_path,
+            cfg.data.start_date,
+            cfg.data.end_date,
+            min_bars=max(50, cfg.backtest.warmup_bars + 20),
+        )
+        range_bars = range_e - range_s
+        train_len = max(1, int(round(range_bars * float(cfg.in_sample.pct))))
+        train_s = range_s
+        train_e = min(range_e, range_s + train_len)
+        val_pct = float(cfg.effective_val_pct)
+        if val_pct > 0.0:
+            val_len = max(1, int(round(range_bars * val_pct)))
+            val_s = train_e
+            val_e = min(range_e, val_s + val_len)
+            val_range = (val_s, val_e) if val_e > val_s else None
+            test_s = val_e
+        else:
+            val_range = None
+            test_s = train_e
+        test_e = range_e
+        splits = {
+            "total_bars": range_bars,
+            "total_csv_bars": total_csv_bars,
+            "range": (range_s, range_e),
+            "train": (train_s, train_e),
+            "val": val_range,
+            "test": (test_s, test_e),
+        }
+    else:
+        range_s = 0
+        splits = engine.split_dataset_indices(
+            cfg.data.csv_path, cfg.in_sample.pct, cfg.effective_val_pct, cfg.data.symbol
+        )
+        train_s, train_e = splits["train"]
+        val_range = splits.get("val")
+        test_s, test_e = splits["test"]
 
     bt_record_cfg = {
         "instrument": inst.model_dump(),
@@ -970,9 +1041,9 @@ def run_experiment(
 
         wf_strat_res = None
         if cfg.walk_forward.enabled:
-            wf_max_end = total_bars if show_oos else test_s
+            wf_max_end = test_e if show_oos else test_s
             wf_strat_res = _evaluate_strategy_walk_forward(
-                cfg, genome, bt_record_cfg, wf_max_end
+                cfg, genome, bt_record_cfg, wf_max_end, min_start_idx=range_s
             )
             if wf_strat_res is not None:
                 _save_json(strat_dir / "walk_forward.json", wf_strat_res)
@@ -1280,8 +1351,22 @@ def run_walk_forward_experiment(
         "anchored": cfg.walk_forward.anchored,
         "evolution": cfg.to_rust_evolution_dict(),
     }
+    wf_start_idx = 0
+    wf_end_idx = None
+    if cfg.data.start_date or cfg.data.end_date:
+        wf_start_idx, wf_end_idx, _ = resolve_csv_date_bounds(
+            cfg.data.csv_path,
+            cfg.data.start_date,
+            cfg.data.end_date,
+            min_bars=max(120, cfg.backtest.warmup_bars + 20),
+        )
     wf_res = engine.run_walk_forward(
-        cfg.data.csv_path, wf_dict, symbol=cfg.data.symbol, on_fold=on_fold
+        cfg.data.csv_path,
+        wf_dict,
+        start_idx=wf_start_idx,
+        end_idx=wf_end_idx,
+        symbol=cfg.data.symbol,
+        on_fold=on_fold,
     )
     _ensure_run_dir(run_dir, cfg)
     _save_json(run_dir / "walk_forward.json", wf_res)

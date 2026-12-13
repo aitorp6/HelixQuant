@@ -25,6 +25,8 @@ instrument: MES
 data:
   csv_path: data/MNQ_15min_2024_2026_sample.csv
   symbol: null
+  start_date: null
+  end_date: null
   synthetic_bank_path: null
 
 grammar:
@@ -174,6 +176,8 @@ plotly_include_js: true
 | `instrument` | `str \| dict` (`"MES"`) | Instrument preset key or custom `InstrumentConfig` |
 | `data.csv_path` | `str` (required) | Path to OHLCV CSV file |
 | `data.symbol` | `str \| null` (`null`) | Override inferred ticker symbol |
+| `data.start_date` | `str \| null` (`null`) | Optional inclusive start date/time (`"YYYY-MM-DD"` or `"YYYY-MM-DD HH:MM:SS"`) to slice the dataset before splitting or Walk-Forward |
+| `data.end_date` | `str \| null` (`null`) | Optional inclusive end date/time (`"YYYY-MM-DD"` or `"YYYY-MM-DD HH:MM:SS"`) to slice the dataset before splitting or Walk-Forward |
 | `data.synthetic_bank_path` | `str \| null` (`null`) | Optional `.hqsynth` synthetic curve bank path shared across `in_sample` / `validation` / `test` |
 | `top_n_strategies` | `int` (`5`) | Number of top strategies (`1..50`) persisted under `strategies/rank_XX/` and rendered as individual tabs in `report.html` |
 | `top_n_dedup_rules` | `bool` (`true`) | Prioritize at most one strategy per unique AST `rule_hash` (ignoring SL/TP tweaks) when selecting Top-N |

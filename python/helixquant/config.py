@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import secrets
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
 
@@ -131,12 +132,52 @@ class InstrumentConfig(BaseModel):
     slippage_ticks: int = 1
 
 
+def parse_date_bound_ts(val: str, *, is_end: bool = False) -> int:
+    """Parse 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM[:SS]' into UTC epoch seconds."""
+    s = str(val).strip()
+    if not s:
+        raise ValueError("Date bound cannot be empty")
+    date_only = len(s) == 10 and s[4] == "-" and s[7] == "-"
+    norm = s.replace("T", " ")
+    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%Y-%m-%d"):
+        try:
+            dt = datetime.strptime(norm, fmt).replace(tzinfo=timezone.utc)
+            if date_only and is_end:
+                dt = dt.replace(hour=23, minute=59, second=59)
+            return int(dt.timestamp())
+        except ValueError:
+            continue
+    raise ValueError(
+        f"Invalid date {val!r}; expected 'YYYY-MM-DD' or 'YYYY-MM-DD HH:MM[:SS]'"
+    )
+
+
 class DataConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     csv_path: str
     symbol: str | None = None
     synthetic_bank_path: str | None = None
+    start_date: str | None = None
+    end_date: str | None = None
+
+    @field_validator("start_date", "end_date", mode="before")
+    @classmethod
+    def _clean_date_str(cls, v: Any) -> str | None:
+        if v is None:
+            return None
+        s = str(v).strip()
+        return s if s else None
+
+    @model_validator(mode="after")
+    def _validate_date_range(self) -> "DataConfig":
+        s_ts = parse_date_bound_ts(self.start_date, is_end=False) if self.start_date else None
+        e_ts = parse_date_bound_ts(self.end_date, is_end=True) if self.end_date else None
+        if s_ts is not None and e_ts is not None and s_ts > e_ts:
+            raise ValueError(
+                f"data.start_date ({self.start_date}) must be <= data.end_date ({self.end_date})"
+            )
+        return self
 
 
 class GrammarModel(BaseModel):
@@ -1034,6 +1075,15 @@ def validate_run_config_environment(
         if not csv_path.is_file():
             raise FileNotFoundError(f"data.csv_path not found: {csv_path}")
         csv_info = engine.inspect_csv(str(csv_path), cfg.data.symbol)
+        if cfg.data.start_date or cfg.data.end_date:
+            from helixquant.runner import resolve_csv_date_bounds
+
+            resolve_csv_date_bounds(
+                str(csv_path),
+                cfg.data.start_date,
+                cfg.data.end_date,
+                min_bars=max(50, cfg.backtest.warmup_bars + 20),
+            )
         if cfg.data.synthetic_bank_path:
             bank_p = Path(cfg.data.synthetic_bank_path)
             if not bank_p.is_file():

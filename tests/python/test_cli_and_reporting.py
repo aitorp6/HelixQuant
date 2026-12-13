@@ -1719,3 +1719,60 @@ def test_cli_explain_generates_visual_config_html(tmp_path):
     assert "6. Automated Configuration Diagnostics" in content
     assert "Active Series by Semantic Domain" in content
     assert "Scalar Fitness Weights" in content or "NSGA-II Objective" in content
+
+
+def test_dataset_date_range_filtering_run_and_walk_forward(tmp_path):
+    import json
+    from helixquant.config import (
+        BacktestModel,
+        DataConfig,
+        EvolutionModel,
+        InSampleModel,
+        RunConfig,
+        ValidationModel,
+        WalkForwardModel,
+    )
+    from helixquant.runner import resolve_csv_date_bounds, run_experiment, run_walk_forward_experiment
+
+    csv_path = str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv")
+    range_s, range_e, total_csv = resolve_csv_date_bounds(
+        csv_path, "2024-06-01", "2025-03-01", min_bars=200
+    )
+    assert 0 < range_s < range_e < total_csv
+
+    cfg = RunConfig(
+        experiment_name="date_filter_test",
+        output_dir=str(tmp_path / "runs"),
+        data=DataConfig(
+            csv_path=csv_path,
+            symbol="MNQ",
+            start_date="2024-06-01",
+            end_date="2025-03-01",
+        ),
+        backtest=BacktestModel(warmup_bars=30),
+        in_sample=InSampleModel(pct=0.6),
+        validation=ValidationModel(enabled=True, pct=0.2),
+        evolution=EvolutionModel(population_size=8, generations=2, seed=42),
+        walk_forward=WalkForwardModel(enabled=True, n_splits=3, train_ratio=0.6),
+        top_n_strategies=1,
+        retry_until_top_n=False,
+    )
+    run_dir = run_experiment(cfg)
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    splits = summary["splits"]
+    assert tuple(splits["range"]) == (range_s, range_e)
+    assert splits["total_csv_bars"] == total_csv
+    assert splits["total_bars"] == range_e - range_s
+    assert splits["train"][0] == range_s
+    assert splits["test"][1] == range_e
+
+    wf_strat = json.loads((run_dir / "strategies" / "rank_01" / "walk_forward.json").read_text(encoding="utf-8"))
+    assert wf_strat["n_splits"] >= 1
+    assert wf_strat["folds"][0]["is_start"] >= range_s
+    assert wf_strat["folds"][-1]["oos_end"] <= splits["test"][0]
+
+    wf_dir = run_walk_forward_experiment(cfg)
+    wf_full = json.loads((wf_dir / "walk_forward.json").read_text(encoding="utf-8"))
+    assert len(wf_full["folds"]) == 3
+    assert wf_full["folds"][0]["train_start"] == 0
+    assert 0 < wf_full["folds"][-1]["test_end"] <= (range_e - range_s)

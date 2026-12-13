@@ -117,7 +117,7 @@ A living backlog of planned features, research ideas, and quality-of-life improv
 
 ## Data Pipeline & Market Context
 
-- [ ] **Dataset Date-Range Filtering (`data.start_date` / `data.end_date`):** Optional start/end date bounds (e.g., `"2022-01-01"`, `"2025-12-31"`) to slice the loaded OHLCV dataset before computing Train/Validation/Test splits or Walk-Forward windows; when omitted (`null`), use the full dataset as today.
+- [x] **Dataset Date-Range Filtering (`data.start_date` / `data.end_date`):** Optional start/end date bounds (e.g., `"2022-01-01"`, `"2025-12-31"`) to slice the loaded OHLCV dataset before computing Train/Validation/Test splits or Walk-Forward windows; when omitted (`null`), use the full dataset as today.
 - [ ] **Binary / Parquet Dataset Caching & Auto-Resampling:** Cache parsed OHLCV datasets for instant startup and resample raw lower-timeframe data (e.g., `1m` → `5m`, `15m`, `60m`, `Daily`) on the fly.
 - [ ] **Economic News Blackout Filter:** Optional macro-event calendar CSV (FOMC, CPI, NFP) to block new entries or flatten positions around scheduled volatility spikes.
 

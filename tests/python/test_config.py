@@ -506,3 +506,40 @@ def test_cross_validation_config_and_env_validation(tmp_path):
     )
     with pytest.raises(FileNotFoundError):
         validate_run_config_environment(rc_bad, check_csv=True, instruments_yaml=ROOT / "configs" / "instruments.yaml")
+
+
+def test_data_date_range_validation():
+    from pydantic import ValidationError
+    from helixquant.config import DataConfig, RunConfig, validate_run_config_environment
+
+    d_ok = DataConfig(
+        csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"),
+        start_date="2024-06-01",
+        end_date="2025-06-30 16:00:00",
+    )
+    assert d_ok.start_date == "2024-06-01"
+    assert d_ok.end_date == "2025-06-30 16:00:00"
+
+    d_blank = DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), start_date="  ", end_date="")
+    assert d_blank.start_date is None
+    assert d_blank.end_date is None
+
+    with pytest.raises(ValidationError):
+        DataConfig(csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"), start_date="not-a-date")
+
+    with pytest.raises(ValidationError):
+        DataConfig(
+            csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"),
+            start_date="2025-06-01",
+            end_date="2024-06-01",
+        )
+
+    rc_tiny = RunConfig(
+        data=DataConfig(
+            csv_path=str(ROOT / "data" / "MNQ_15min_2024_2026_sample.csv"),
+            start_date="2030-01-01",
+            end_date="2030-01-10",
+        )
+    )
+    with pytest.raises(ValueError, match="matched only 0 bars"):
+        validate_run_config_environment(rc_tiny, check_csv=True, instruments_yaml=ROOT / "configs" / "instruments.yaml")
