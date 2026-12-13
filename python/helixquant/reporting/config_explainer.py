@@ -504,7 +504,7 @@ def build_config_explanation_fragment(
               <tr><th>STGP Tree Limits</th><td>max_depth={cfg.grammar.max_depth}, max_nodes={cfg.grammar.max_nodes}, max_shift={cfg.grammar.max_shift}, exit_rules={cfg.grammar.allow_exit_rules}</td></tr>
               <tr><th>Stop Loss Range</th><td>{sl_lo}..{sl_hi} ticks ({sl_lo*inst.tick_size:g}..{sl_hi*inst.tick_size:g} pts | <b>${sl_lo*tick_usd:,.2f}..${sl_hi*tick_usd:,.2f}</b>)</td></tr>
               <tr><th>Take Profit Range</th><td>{tp_lo}..{tp_hi} ticks ({tp_lo*inst.tick_size:g}..{tp_hi*inst.tick_size:g} pts | <b>${tp_lo*tick_usd:,.2f}..${tp_hi*tick_usd:,.2f}</b>)</td></tr>
-              <tr><th>Stops &amp; Exits</th><td>ATR stops={cfg.grammar.allow_atr_stops}, Breakeven={cfg.grammar.allow_breakeven}, Trailing={cfg.grammar.allow_trailing}, MaxBars={cfg.grammar.max_bars_range or 'None'}, PureTimeExit={cfg.grammar.allow_pure_time_exit}</td></tr>
+              <tr><th>Stops &amp; Exits</th><td>Tick stops={cfg.grammar.allow_tick_stops}, ATR stops={cfg.grammar.allow_atr_stops}, Breakeven={cfg.grammar.allow_breakeven}, Trailing={cfg.grammar.allow_trailing}, MaxBars={cfg.grammar.max_bars_range or 'None'}, PureTimeExit={cfg.grammar.allow_pure_time_exit}</td></tr>
             </tbody>
           </table>
         </div>

@@ -543,3 +543,27 @@ def test_data_date_range_validation():
     )
     with pytest.raises(ValueError, match="matched only 0 bars"):
         validate_run_config_environment(rc_tiny, check_csv=True, instruments_yaml=ROOT / "configs" / "instruments.yaml")
+
+
+def test_allow_tick_stops_validation_and_serialization():
+    from pydantic import ValidationError
+    from helixquant.config import DataConfig, GrammarModel, RunConfig
+
+    rc_atr_only = RunConfig(
+        data=DataConfig(csv_path="data/MNQ_15min_2024_2026_sample.csv"),
+        grammar=GrammarModel(allow_tick_stops=False, allow_atr_stops=True),
+    )
+    evo = rc_atr_only.to_rust_evolution_dict()
+    assert evo["grammar"]["allow_tick_stops"] is False
+    assert evo["grammar"]["allow_atr_stops"] is True
+
+    with pytest.raises(ValidationError, match="allow_tick_stops or allow_atr_stops"):
+        GrammarModel(allow_tick_stops=False, allow_atr_stops=False)
+
+    g_time = GrammarModel(
+        allow_tick_stops=False,
+        allow_atr_stops=False,
+        allow_pure_time_exit=True,
+        max_bars_range=(10, 40),
+    )
+    assert g_time.allow_tick_stops is False

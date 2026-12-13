@@ -196,6 +196,7 @@ class GrammarModel(BaseModel):
     entry_windows: list[tuple[int, int]] = Field(default_factory=list)
     sl_ticks_range: tuple[int, int] = (8, 80)
     tp_ticks_range: tuple[int, int] = (12, 160)
+    allow_tick_stops: bool = True
     allow_atr_stops: bool = True
     allow_trailing: bool = True
     allow_breakeven: bool = True
@@ -287,6 +288,15 @@ class GrammarModel(BaseModel):
         if self.max_bars_range is not None:
             if self.max_bars_range[0] < 1 or self.max_bars_range[0] > self.max_bars_range[1]:
                 raise ValueError(f"Invalid max_bars_range: {self.max_bars_range}")
+        if (
+            not self.allow_tick_stops
+            and not self.allow_atr_stops
+            and not (self.allow_pure_time_exit and self.max_bars_range is not None)
+        ):
+            raise ValueError(
+                "At least one of allow_tick_stops or allow_atr_stops must be true "
+                "(unless allow_pure_time_exit=true with max_bars_range)."
+            )
         return self
 
 

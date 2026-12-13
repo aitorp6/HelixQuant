@@ -3,8 +3,8 @@ use crate::genome::ast::{
     TradeDirection,
 };
 use crate::genome::generator::{
-    random_expr, random_leaf, random_params_for, random_risk, random_stop_loss,
-    random_take_profit, GrammarConfig,
+    random_breakeven_trigger, random_expr, random_leaf, random_params_for, random_risk,
+    random_stop_loss, random_take_profit, random_trailing_stop, GrammarConfig,
 };
 use crate::genome::mirror::sync_symmetric_genome;
 use crate::genome::simplify::{simplify_expr, simplify_genome};
@@ -290,7 +290,7 @@ pub fn mutate_expr<R: Rng + ?Sized>(
     repair_expr(raw, rng, registry, grammar)
 }
 
-fn mutate_risk<R: Rng + ?Sized>(
+pub(crate) fn mutate_risk<R: Rng + ?Sized>(
     risk: &RiskParams,
     rng: &mut R,
     grammar: &GrammarConfig,
@@ -302,8 +302,7 @@ fn mutate_risk<R: Rng + ?Sized>(
         2 => {
             if grammar.allow_trailing {
                 out.trailing_stop = if rng.gen_bool(0.5) {
-                    let (lo, hi) = grammar.sl_ticks_range;
-                    StopSpec::Ticks(rng.gen_range(lo..=hi.max(lo)))
+                    random_trailing_stop(rng, grammar)
                 } else {
                     StopSpec::None
                 };
@@ -312,8 +311,7 @@ fn mutate_risk<R: Rng + ?Sized>(
         3 => {
             if grammar.allow_breakeven {
                 out.breakeven_trigger = if rng.gen_bool(0.5) {
-                    let (lo, hi) = grammar.sl_ticks_range;
-                    StopSpec::Ticks(rng.gen_range((lo / 2).max(4)..=hi.max(4)))
+                    random_breakeven_trigger(rng, grammar)
                 } else {
                     StopSpec::None
                 };

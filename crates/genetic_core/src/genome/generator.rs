@@ -32,6 +32,8 @@ pub struct GrammarConfig {
     #[serde(default = "default_tp_range")]
     pub tp_ticks_range: (u32, u32),
     #[serde(default = "default_true")]
+    pub allow_tick_stops: bool,
+    #[serde(default = "default_true")]
     pub allow_atr_stops: bool,
     #[serde(default = "default_true")]
     pub allow_trailing: bool,
@@ -70,6 +72,7 @@ impl Default for GrammarConfig {
             allowed_days_mask: 0b0111_1111,
             sl_ticks_range: (8, 80),
             tp_ticks_range: (12, 160),
+            allow_tick_stops: true,
             allow_atr_stops: true,
             allow_trailing: true,
             allow_breakeven: true,
@@ -279,13 +282,15 @@ pub fn random_stop_loss<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig) -
     if grammar.allow_pure_time_exit && grammar.max_bars_range.is_some() && rng.gen_bool(0.15) {
         return StopSpec::None;
     }
-    if grammar.allow_atr_stops && rng.gen_bool(0.4) {
+    if grammar.allow_atr_stops && (!grammar.allow_tick_stops || rng.gen_bool(0.4)) {
         let period = [7u16, 10, 14, 21][rng.gen_range(0..4)];
         let mult = (rng.gen_range(10..=40) as f64) / 10.0;
         StopSpec::AtrMultiple { period, mult }
-    } else {
+    } else if grammar.allow_tick_stops {
         let (lo, hi) = grammar.sl_ticks_range;
         StopSpec::Ticks(rng.gen_range(lo..=hi.max(lo)))
+    } else {
+        StopSpec::None
     }
 }
 
@@ -297,13 +302,48 @@ pub fn random_take_profit<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig)
     if choice < 3 {
         let mult = (rng.gen_range(10..=40) as f64) / 10.0;
         StopSpec::RrMultiple(mult)
-    } else if grammar.allow_atr_stops && choice < 6 {
+    } else if grammar.allow_atr_stops && (!grammar.allow_tick_stops || choice < 6) {
         let period = [7u16, 14, 21][rng.gen_range(0..3)];
         let mult = (rng.gen_range(15..=60) as f64) / 10.0;
         StopSpec::AtrMultiple { period, mult }
-    } else {
+    } else if grammar.allow_tick_stops {
         let (lo, hi) = grammar.tp_ticks_range;
         StopSpec::Ticks(rng.gen_range(lo..=hi.max(lo)))
+    } else {
+        let mult = (rng.gen_range(10..=40) as f64) / 10.0;
+        StopSpec::RrMultiple(mult)
+    }
+}
+
+pub fn random_trailing_stop<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig) -> StopSpec {
+    if !grammar.allow_trailing {
+        return StopSpec::None;
+    }
+    if grammar.allow_atr_stops && (!grammar.allow_tick_stops || rng.gen_bool(0.35)) {
+        let period = [7u16, 10, 14, 21][rng.gen_range(0..4)];
+        let mult = (rng.gen_range(10..=40) as f64) / 10.0;
+        StopSpec::AtrMultiple { period, mult }
+    } else if grammar.allow_tick_stops {
+        let (lo, hi) = grammar.sl_ticks_range;
+        StopSpec::Ticks(rng.gen_range(lo..=hi.max(lo)))
+    } else {
+        StopSpec::None
+    }
+}
+
+pub fn random_breakeven_trigger<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig) -> StopSpec {
+    if !grammar.allow_breakeven {
+        return StopSpec::None;
+    }
+    if grammar.allow_atr_stops && (!grammar.allow_tick_stops || rng.gen_bool(0.35)) {
+        let period = [7u16, 10, 14, 21][rng.gen_range(0..4)];
+        let mult = (rng.gen_range(5..=25) as f64) / 10.0;
+        StopSpec::AtrMultiple { period, mult }
+    } else if grammar.allow_tick_stops {
+        let (lo, hi) = grammar.sl_ticks_range;
+        StopSpec::Ticks(rng.gen_range((lo / 2).max(4)..=hi.max(4)))
+    } else {
+        StopSpec::None
     }
 }
 
@@ -311,14 +351,12 @@ pub fn random_risk<R: Rng + ?Sized>(rng: &mut R, grammar: &GrammarConfig) -> Ris
     let stop_loss = random_stop_loss(rng, grammar);
     let take_profit = random_take_profit(rng, grammar);
     let trailing_stop = if grammar.allow_trailing && rng.gen_bool(0.25) {
-        let (lo, hi) = grammar.sl_ticks_range;
-        StopSpec::Ticks(rng.gen_range(lo..=hi.max(lo)))
+        random_trailing_stop(rng, grammar)
     } else {
         StopSpec::None
     };
     let breakeven_trigger = if grammar.allow_breakeven && rng.gen_bool(0.25) {
-        let (lo, hi) = grammar.sl_ticks_range;
-        StopSpec::Ticks(rng.gen_range((lo / 2).max(4)..=hi.max(4)))
+        random_breakeven_trigger(rng, grammar)
     } else {
         StopSpec::None
     };
@@ -393,4 +431,53 @@ pub fn random_genome<R: Rng + ?Sized>(
     crate::genome::simplify::simplify_genome(&mut genome);
     sync_symmetric_genome(&mut genome, registry);
     genome
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rand::SeedableRng;
+    use rand_chacha::ChaCha8Rng;
+
+    #[test]
+    fn test_allow_tick_stops_false_forces_non_tick_stops() {
+        let mut rng = ChaCha8Rng::seed_from_u64(12345);
+        let reg = IndicatorRegistry::with_builtins();
+        let grammar = GrammarConfig {
+            allow_tick_stops: false,
+            allow_atr_stops: true,
+            allow_trailing: true,
+            allow_breakeven: true,
+            ..Default::default()
+        };
+        for _ in 0..200 {
+            let g = random_genome(&mut rng, &reg, &grammar);
+            assert!(
+                !matches!(g.risk.stop_loss, StopSpec::Ticks(_)),
+                "stop_loss must not be Ticks: {:?}",
+                g.risk.stop_loss
+            );
+            assert!(
+                !matches!(g.risk.take_profit, StopSpec::Ticks(_)),
+                "take_profit must not be Ticks: {:?}",
+                g.risk.take_profit
+            );
+            assert!(
+                !matches!(g.risk.trailing_stop, StopSpec::Ticks(_)),
+                "trailing_stop must not be Ticks: {:?}",
+                g.risk.trailing_stop
+            );
+            assert!(
+                !matches!(g.risk.breakeven_trigger, StopSpec::Ticks(_)),
+                "breakeven_trigger must not be Ticks: {:?}",
+                g.risk.breakeven_trigger
+            );
+
+            let mutated = crate::evolution::operators::mutate_risk(&g.risk, &mut rng, &grammar);
+            assert!(!matches!(mutated.stop_loss, StopSpec::Ticks(_)));
+            assert!(!matches!(mutated.take_profit, StopSpec::Ticks(_)));
+            assert!(!matches!(mutated.trailing_stop, StopSpec::Ticks(_)));
+            assert!(!matches!(mutated.breakeven_trigger, StopSpec::Ticks(_)));
+        }
+    }
 }

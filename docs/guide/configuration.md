@@ -41,6 +41,7 @@ grammar:
   allowed_days_mask: 127
   sl_ticks_range: [12, 64]
   tp_ticks_range: [16, 128]
+  allow_tick_stops: true
   allow_atr_stops: true
   allow_trailing: true
   allow_breakeven: true
@@ -207,7 +208,8 @@ Controls the STGP search space, trading direction, risk-management genes, and in
 | `allowed_days_mask` | `int` (`127`) | 7-bit mask: Mon=`1`, Tue=`2`, Wed=`4`, Thu=`8`, Fri=`16`, Sat=`32`, Sun=`64` (`31` = Mon–Fri, `127` = all days) |
 | `sl_ticks_range` | `[int, int]` (`[8, 80]`) | Min/max Stop Loss ticks when using tick stops |
 | `tp_ticks_range` | `[int, int]` (`[12, 160]`) | Min/max Take Profit ticks when using tick targets |
-| `allow_atr_stops` | `bool` (`true`) | Allow `AtrMultiple` stops/targets |
+| `allow_tick_stops` | `bool` (`true`) | Allow fixed `Ticks` stops/targets/trailing/breakeven (set `false` with `allow_atr_stops: true` for ATR/R:R-only stops) |
+| `allow_atr_stops` | `bool` (`true`) | Allow `AtrMultiple` stops/targets/trailing/breakeven |
 | `allow_trailing` | `bool` (`true`) | Allow evolving `TrailingStop` |
 | `allow_breakeven` | `bool` (`true`) | Allow evolving `BreakevenTrigger` |
 | `max_bars_range` | `[int, int] \| null` (`null`) | Optional `[min, max]` time-stop bar range (evolved via `mutate_risk`) |

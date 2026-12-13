@@ -280,6 +280,7 @@ grammar:
   allowed_days_mask: 127 # Bitmask Mon=1, Tue=2, Wed=4, Thu=8, Fri=16, Sat=32, Sun=64 (31=Mon-Fri, 127=All)
   sl_ticks_range: [12, 64]
   tp_ticks_range: [16, 128]
+  allow_tick_stops: true   # Set false (with allow_atr_stops: true) for ATR/R:R-only stops
   allow_atr_stops: true
   allow_trailing: true
   allow_breakeven: true
