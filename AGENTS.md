@@ -72,7 +72,8 @@
 │   ├── reporting/
 │   │   ├── stats.py                  # Directional (All vs Long vs Short) metrics & equity series
 │   │   ├── charts.py                 # Plotly subplots (evolution, islands, pareto, equity/DD, heatmap, Long/Short, etc.)
-│   │   └── html_builder.py           # Sticky-tabbed HTML report (Global Summary + Top-N strategy tabs #1..#N)
+│   │   ├── config_explainer.py       # Visual YAML config explainer (HTML fragment + standalone `helixquant explain`)
+│   │   └── html_builder.py           # Sticky-tabbed HTML report (Global Summary + #1..#N + Config (YAML))
 │   └── exporters/
 │       ├── base.py / __init__.py     # Exporter registry (json, yaml, readable, python, ninjascript)
 │       ├── readable.py               # Human-readable Markdown rules & parameters
@@ -88,18 +89,23 @@
 
 ## 3. Summary of Implemented Features
 
-- **Strongly-Typed Genetic Programming (STGP):** 32 built-in indicators grouped into 5 semantic domains (`Price`, `Oscillator100`, `OscillatorCentered`, `Volatility`, `Volume`) with `max_depth`, `max_nodes`, `max_shift`, and domain-safe comparisons (`Gt`, `Lt`, `CrossAbove`, `CrossBelow`, `Rising`, `Falling`, `Threshold`, `And`, `Or`, `Not`).
-- **4 Trade Directions (`grammar.direction`):** `LongOnly`, `ShortOnly`, `LongShort`, and **`LongShortSymmetric`** (`genome/mirror.rs` mirrors channel/price/oscillator rules semantically from Long → Short while keeping non-directional regime filters such as `ADX`, `ATR`, `BBWidth`, `Volume` unchanged).
-- **Exact `OnBarClose` Futures Backtester:** Signals evaluated on bar `i` close fill at `Open[i + 1]`; adverse slippage on entries/stops, exact fills on limit TP, gap-stop checks, conservative tie-break (SL before TP when both lie in `[Low, High]`), SL/TP (ticks or ATR multiples), Breakeven, Trailing Stop, Max Bars, allowed days bitmask (`allowed_days_mask`), intraday session windows (`entry_start_min..entry_end_min` including overnight wrap-around), and `eod_flat_min`.
+- **Strongly-Typed Genetic Programming (STGP):** 63 built-in series (52 technical indicators + 11 candlestick patterns) grouped into 6 semantic domains (`Price`, `Oscillator100`, `OscillatorCentered`, `Volatility`, `Volume`, `Pattern`) with `max_depth`, `max_nodes`, `max_shift`, and domain-safe comparisons (`Gt`, `Lt`, `CrossAbove`, `CrossBelow`, `Rising`, `Falling`, `Threshold`, `And`, `Or`, `Not`). `Pattern` leaves always evaluate canonically as `Pattern > 0.5`.
+- **4 Trade Directions (`grammar.direction`):** `LongOnly`, `ShortOnly`, `LongShort`, and **`LongShortSymmetric`** (`genome/mirror.rs` mirrors channel/price/oscillator/directional-pattern rules semantically from Long → Short while keeping non-directional regime filters such as `ADX`, `ATR`, `BBWidth`, `Volume`, `Doji`, `InsideBar`, `OutsideBar` unchanged).
+- **Exact `OnBarClose` Futures Backtester:** Signals evaluated on bar `i` close fill at `Open[i + 1]`; adverse slippage on entries/stops, exact fills on limit TP, gap-stop checks, conservative tie-break (SL before TP when both lie in `[Low, High]`), SL/TP (ticks or ATR multiples), Breakeven, Trailing Stop, Max Bars (`max_bars_range`, `allow_pure_time_exit`), allowed days bitmask (`allowed_days_mask`), intraday session presets/`"HH:MM"`/multiple `entry_windows`, and `eod_flat_min`.
 - **Evolution & Diversity Controls:**
-  - Scalar GA (weighted metrics + parsimony) and **NSGA-II** Pareto optimization.
+  - Scalar GA (weighted metrics + parsimony, 24 `MetricName`s) and **NSGA-II** Pareto optimization.
+  - Configurable `evolution.live_metrics` in YAML for real-time Rich CLI progress bars (`win_rate` / `monthly_win_rate` scaled ×100).
   - **Heterogeneous Island Model:** multiple sub-populations with custom partial `grammar`/`fitness` overrides, `ring` / `all_to_all` / `star` topologies, and `crossover` / `clone` / `hybrid` migration.
-  - **Periodic Fresh Blood** (`fresh_blood_interval`, `fresh_blood_ratio`) and **Stagnation Restart** (`stagnation_generations`, `stagnation_replace_ratio`), globally or per island, while protecting elites and updating Hall of Fame (`hall_of_fame_size`).
-  - **Reproducible & Random Seeds:** deterministic `ChaCha8Rng` per `(global_seed, generation, idx)`. Supports fixed integers, `null`, or `"random"` in YAML and `--seed` CLI override (`run` & `walk-forward`), resolving to a 53-bit positive int saved in `runs/<run>/config.yaml` and `summary.json`.
+  - **Periodic Fresh Blood**, **Stagnation Restart**, **Gen-0 Oversampling** (`initial_population_multiplier`), and **Hall of Fame / Top-N Rule & Correlation Deduplication** (`top_n_dedup_rules`, `top_n_max_correlation`).
+  - **Reproducible & Random Seeds + Retry Cap:** deterministic `ChaCha8Rng` per `(global_seed, generation, idx)`. `max_seed_retries` accepts any integer `>= 0` or `null` / `"unlimited"` (`Retry N/∞`).
 - **Validation & Persistence:**
-  - Train / Validation / Holdout Test pipeline (`run_experiment`) + Top-N strategy persistence (`top_n_strategies`, default `5`, stored under `strategies/rank_XX/`) + full `report_payload.json` so `helixquant report <run_dir>` can rebuild reports anytime.
-  - Self-contained sticky-tabbed Plotly HTML report (`Resumen Global` + `#1..#N` tabs) featuring Long vs. Short equity/drawdown curves, 23-metric directional comparison table, exit-reason/weekday/year subplots, Rolling Expectancy, MAE/MFE, Monthly Heatmap, Monte Carlo fan, Parameter Sensitivity, and Hall of Fame.
-  - **5 Exporters** (`json`, `yaml`, `readable`, `python`, `ninjascript`) verified against Rust via exact Python-standalone parity tests (`test_exporters.py`).
+  - Train / Validation / Holdout Test pipeline (`run_experiment`) + **OOS Lockbox Mode** (`show_oos: false` by default, `--reveal-oos` to unlock).
+  - **Synthetic Market Data (`.hqsynth`):** parallel Rust bar-swapping (`any` / `same_time_of_day` with KS/ACF/ACF²), `generate-synthetic` / `validate-synthetic` / `compare-synthetic` / `verify-methodology`.
+  - **Benchmarks & Multiple-Testing:** **PSR**, **DSR**, **Buy & Hold** (with exposure comparison), and directional **Random Entry** simulations.
+  - **Walk-Forward:** per-strategy `Walk-Forward` sub-tab inside `helixquant run` (when `walk_forward.enabled: true`, OOS Lockbox safe) and full re-evolution in `helixquant walk-forward` with WFE KPI card, IS vs. OOS fold table, fold rules, `report_payload.json`, and `exports/`.
+  - **Cross-Market / Cross-Timeframe Validation:** `cross_validation:` YAML block (`Cross-Market` sub-tab in `report.html`, OOS Lockbox safe via `align_dates`) and standalone `helixquant cross-validate` CLI.
+  - **Config Explainer & Tab:** `helixquant explain` CLI + embedded **`Config (YAML)`** tab in `report.html` by default (with legacy fallback from `config.yaml` in `helixquant report`).
+  - **5 Self-Contained Exporters** (`json`, `yaml`, `readable`, `python`, `ninjascript`) verified against Rust via exact Python-standalone parity tests (`test_exporters.py`).
 
 ---
 
@@ -160,7 +166,7 @@ cargo test --workspace --offline
 
 ## 6. Project Conventions & Git Setup
 
-- **Languages:** User conversation is in **Spanish**, while codebase identifiers, `README.md`, `docs/`, `TODO.md`, `AGENTS.md`, and Git commit messages are in **English** (HTML report labels and Typer CLI help strings are currently in Spanish).
+- **Languages:** User conversation is in **Spanish**, while codebase identifiers, `README.md`, `docs/`, `TODO.md`, `AGENTS.md`, and Git commit messages are in **English** (HTML reports and Typer CLI help/messages are localized in English).
 - **Documentation Sync:** Keep `README.md` and `docs/` (`mkdocs build --strict` with 0 errors) updated whenever adding config fields, CLI options, indicators, metrics, or validation workflows.
 - **Git & GitHub Remote:**
   - Branch: `main`
@@ -172,6 +178,6 @@ cargo test --workspace --offline
 
 ## 7. Known Current Gaps & Roadmap Pointer
 
-See [TODO.md](TODO.md) for the full backlog. Notable known gaps in the current codebase:
-- `walk_forward.enabled: true` in YAML is currently **ignored** by `helixquant run`; Walk-Forward only executes via `helixquant walk-forward <config.yaml>`.
-- `run_walk_forward_experiment` (`runner.py`) does not yet generate per-fold IS/OOS tabs, a `WFE` KPI card, `report_payload.json`, automatic `exports/`, `initial_capital` in `summary.json`, or per-generation terminal progress updates.
+See [TODO.md](TODO.md) for the full backlog. As of `2026-12-13` (HEAD after `3245b19`), Rust (`49` tests), Python (`55` tests), and `mkdocs build --strict` all pass. Remaining notable items in [TODO.md](TODO.md):
+- `walk_forward` CLI currently updates progress per fold (`on_fold`) rather than per generation inside each fold.
+- Upcoming high-value items requested by the user: `data.start_date` / `data.end_date` range slicing, cleaner pre-run summary banner + in-place seed-retry progress (`Retry N/...`), `helixquant portfolio`, `helixquant compare`, `helixquant tune`, and CPCV/PBO.
