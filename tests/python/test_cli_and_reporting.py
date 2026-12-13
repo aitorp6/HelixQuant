@@ -1391,6 +1391,10 @@ def test_run_experiment_with_cross_validation_subtab_and_cli(tmp_path):
     assert res_rep.exit_code == 0, res_rep.stdout
     assert "Config (YAML)</button>" in (run_dir / "report.html").read_text(encoding="utf-8")
 
+    res_rep_err = CliRunner().invoke(app, ["report", str(run_dir / "report_payload.json")])
+    assert res_rep_err.exit_code == 1
+    assert "Pass the experiment directory" in res_rep_err.stdout
+
     # Standalone `helixquant cross-validate` CLI test
     out_html = tmp_path / "cv_cli.html"
     out_json = tmp_path / "cv_cli.json"

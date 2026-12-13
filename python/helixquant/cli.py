@@ -843,7 +843,17 @@ def report(
     ),
 ) -> None:
     """Regenerate the HTML report from `report_payload.json`."""
-    payload = json.loads((run_dir / "report_payload.json").read_text(encoding="utf-8"))
+    if run_dir.is_file() or run_dir.suffix.lower() == ".json":
+        console.print(
+            f"[red]Error:[/red] Pass the experiment directory, not a JSON file.\n"
+            f"Try: [cyan]helixquant report {run_dir.parent}[/cyan]"
+        )
+        raise typer.Exit(code=1)
+    payload_path = run_dir / "report_payload.json"
+    if not payload_path.is_file():
+        console.print(f"[red]Error:[/red] Missing report_payload.json in directory: {run_dir}")
+        raise typer.Exit(code=1)
+    payload = json.loads(payload_path.read_text(encoding="utf-8"))
     if reveal_oos is not None:
         payload["show_oos"] = reveal_oos
     html_str = build_html_report(**payload)
